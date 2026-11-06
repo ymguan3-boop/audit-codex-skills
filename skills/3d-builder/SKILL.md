@@ -32,6 +32,16 @@ For any character or deforming asset, and for any asset whose final delivery is 
 - Quarantine every rejected version with a visible `REJECTED-NOT-FOR-DELIVERY` marker and remove it from integration paths. Keep the evidence for regression comparison.
 - Keep `TECHNICAL_PASS` separate from `ART_REVIEW_PENDING` or animation approval. Do not claim final delivery until both appearance and deformation pass after re-import.
 
+## Mandatory code-built character gate
+
+When a character, mascot, or creature is built or upgraded in code instead of through a GLB pipeline, read and apply [references/procedural-character-rig.md](references/procedural-character-rig.md).
+
+- Match the project protagonist's real joint set, and use curved surfaces only on the body.
+- Paint facial features onto a shell that hugs the head, and drive expressions from action state. Never let eyes, nose, or mouth protrude.
+- Measure the real floor, the world scale against the protagonist, and folded poses before sizing.
+- Give hero props real volume, fire effects from a move timing table, and give every attack a visible target.
+- Show a throwaway orbit viewer to the user and check every angle before pushing.
+
 ## First-load environment gate
 
 Run this gate before the first modeling task in an environment and repeat it when tools or configuration may have changed.

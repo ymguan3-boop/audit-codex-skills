@@ -72,3 +72,18 @@ Treat the V2 batch as `REJECTED_ART_QUALITY` and never reuse it as the shape sou
 3. ensure evolution stages have distinct proportions, silhouette, and appendage layout;
 4. expand the family only after its pathway passes the art and technical gates;
 5. never count a file-only or polygon-only pass as verified.
+
+## Code-built mascot baseline
+
+On 2026-11-06, the user approved the procedural 招財 (Zhaocai) shiba mascot and asked that its details become the standard for code-built characters. Apply [procedural-character-rig.md](procedural-character-rig.md) as the minimum rigor for any such character.
+
+Non-negotiable points:
+
+- joints that match the protagonist, including hands, feet, ears, and a segmented tail;
+- smooth curved surfaces with no box parts on the body;
+- flat painted facial features with expressions that change with the action;
+- a thick, shiny hero prop rather than a flat decal;
+- large secondary motion and feet standing on the measured floor;
+- attacks with windup, release, recovery, effects, and a visible target.
+
+Project evidence: `original-games/幻靈奇旅/js/commerce-gate.js` and `original-games/幻靈奇旅/js/fx/zhaocai-coins.js`.
