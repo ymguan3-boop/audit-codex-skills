@@ -22,13 +22,16 @@
 
 官方來源：[obsidian-skills](https://github.com/obsidianmd/obsidian-skills)、[CLI 文件](https://help.obsidian.md/cli)。Skills 是操作指引，不是 MCP Server。
 
+
+**2.0.1 功能完整化及精簡（2026-11-30）**：[新版 README](skills/audit-secondbrain-setup-2-0/README.md)｜[新舊功能逐項對照](skills/audit-secondbrain-setup-2-0/references/parity.md)。保留人員資料、標準目錄、三模板、CLAUDE.md 相容及 AGENTS.md、PCode、Web Clipper、每週重整、批次／單檔轉換、四層分類、去重清冊及意見索引；按需載入，不必讀舊版完整指南。既有環境及資料不重建。實機測試仍待執行，不能以靜態對照代替驗收。
+
 ### 安裝與升級
 
-1. 依本倉庫既有 Codex 安裝方式，把 `skills/audit-secondbrain-setup-2-0/` 同步至宿主技能目錄；保留下載的原始倉庫及舊版參考腳本（勿將舊版 SKILL.md 同時啟用；既有使用者須在新版驗證後才停用舊入口）。
+1. 依本倉庫既有 Codex 安裝方式，把 `skills/audit-secondbrain-setup-2-0/` 同步至宿主技能目錄；須完整複製新版資料夾（含 references、scripts）；勿同時啟用舊版 SKILL.md，既有使用者須在新版驗證後才停用舊入口。
 2. 新使用者輸入「審計第二大腦 2.0 安裝」；既有使用者輸入「審計第二大腦 2.0 更新」。新版先檢查本機、Vault 及官方技能，再提出必要差異，遵循權限及機關資安規範。
 3. 其他指令：「審計第二大腦 2.0 檢查」、「審計第二大腦 2.0 修復」、「審計第二大腦 2.0 版本」。原有 `/資料處理`、調查計畫、工作底稿與知識重整規則維持。
 
-**目前狀態：** 2.0 已提供 SKILL.md 指令規範，尚未完成 Windows 本機端到端測試或獨立自動安裝腳本。安裝/啟用 CLI 可能需使用者授權；不宣稱已通過驗收。GitHub 更新不會自動同步到既有使用者電腦。非公開審計資料不得傳往未核准服務。
+**目前狀態：** 2.0.1 已提供精簡主指令、個人化建置、完整審計業務規則、功能對照及 PCode 腳本；尚未完成 Windows 本機端到端測試或獨立自動安裝腳本。安裝/啟用 CLI 可能需使用者授權；不宣稱已通過驗收。GitHub 更新不會自動同步到既有使用者電腦。非公開審計資料不得傳往未核准服務。
 
 
 ## 技能索引
@@ -132,7 +135,7 @@
 
 ### 完整安裝包的版本選擇（必讀）
 
-- 全新安裝：安裝其他所有所需技能時，只將 `skills/audit-secondbrain-setup-2-0/` 註冊至 Codex 的技能搜尋目錄；排除 `skills/audit-secondbrain-setup/` 作為可觸發技能。保留原始下載目錄供 2.0 查閱舊規則、參考文件與腳本；不要刪除舊版 GitHub 資料夾。
+- 全新安裝：安裝其他所有所需技能時，只將 `skills/audit-secondbrain-setup-2-0/` 註冊至 Codex 的技能搜尋目錄；排除 `skills/audit-secondbrain-setup/` 作為可觸發技能。2.0.1 已內建分流參考文件與 PCode 工具；須完整複製 2.0 資料夾（含 references、scripts），不必載入舊版完整指南。保留舊版 GitHub 資料夾。
 - 既有安裝：先同步 2.0，執行「審計第二大腦 2.0 更新」，成功驗證後，經使用者授權將舊版入口移出技能搜尋範圍或以宿主權限停用；失敗則保留舊版可用。禁止覆蓋原有 Vault、重複安裝依賴或重複建立排程。
 - AI Agent 依 README 安裝整包時必須按本規則篩選，不得無差別複製所有技能或執行舊版 mcpvault 強制安裝流程。舊版必要參考檔案仍可供 2.0 讀取；其他相依技能的舊 MCP 呼叫須先驗證相容性。
 - 下載 ZIP 或 clone 只取得檔案，並不會自動執行安裝。本規則適用人工及 Agent 安裝；未驗證獨立安裝包腳本，不宣稱下載即已啟用。
