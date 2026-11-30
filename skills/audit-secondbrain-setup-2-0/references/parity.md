@@ -1,0 +1,23 @@
+# 2.0.1 功能盤點及驗收對照
+原始依據：skills/audit-secondbrain-setup/SKILL.md（blob f5444d2d8530878936b06ee40047affc75ffe1a5）。舊版原檔保留。
+| 舊步驟／功能 | 新版位置 | 處理 |
+|---|---|---|
+| 0–1 環境、Node、Python、Pandoc、Tesseract、中文語系、Selenium | SKILL §2、bootstrap §3 | 保留，按需且缺少才安裝 |
+| 2 姓名、職系、單位、職稱、語言、偏好 | bootstrap §1 | 保留兩版聯集，僅缺項詢問 |
+| 3–5 Obsidian、Vault 路徑、目錄、開啟 | bootstrap §1–3 | 保留 |
+| 6–7 MCP 串接與重啟 | SKILL §2–4 | 官方 CLI 優先、檔案/舊 MCP 備援 |
+| 8 CLAUDE.md 個人規則 | bootstrap §2、audit-workflow | 保留，支援 AGENTS.md |
+| 9 PCode 查詢 | scripts/get_pcode.py、bootstrap §2 | 保留，嚴格核對法規標題 |
+| 10 三種模板 | bootstrap §4 | 原版模板內容保留 |
+| 11 index/log | bootstrap §4 | 原位置及內容保留 |
+| 12 Web Clipper | bootstrap §4 | 保留 |
+| 13 每週排程 | audit-workflow 每週重整 | 保留 ID、時間、全部工作 |
+| 14 歡迎筆記 | bootstrap §4 | 保留 |
+| 15 最終驗證及排錯 | SKILL §4、bootstrap | 擴充驗收、依賴/權限失敗回報 |
+| 調查計畫及配套文件 | audit-workflow 產出 | 委派原有最新專業技能 |
+| 工作底稿 | 同上 | 委派原有最新專業技能 |
+| 批次／單檔轉換及四層分類 | audit-workflow /資料處理 | 保留全部格式、掃描邊界及來源 |
+| 意見抽取、去重、總整理／明細、清理摘要 | 同上 | 保留日期版、完整欄位；清理改可逆且授權 |
+| 開工／收工及同步 | audit-workflow 開工 | 保留既有技能；不得發布非公開資料 |
+| 版本、冪等與回復 | SKILL §2–4 | 2.0 新增 |
+靜態規則對照不等同本機實測。轉換完整腳本未從所查舊 GitHub 路徑取得，舊指南只有摘要；新版提供完整操作規格並要求重用或建置/驗證本機工具。PCode 腳本尚未對正式網站實測；任何失敗均不可標 PASS。
