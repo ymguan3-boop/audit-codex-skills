@@ -1,6 +1,6 @@
 ---
 name: pccsearch
-description: 政府電子採購網（PCC）標案查詢 — 說「搜標案」「查標案」「pccsearch」「政府採購」時載入
+description: 政府電子採購網（PCC）標案查詢 — 說「搜標案」「查標案」「pccsearch」「查決標公告」時載入；法規條文查詢不觸發
 ---
 
 # 政府電子採購網（PCC）標案查詢
@@ -74,3 +74,6 @@ websearch "道路養護 決標 宜蘭縣 114年"
 # 比價分析
 websearch "{標案編號} 決標公告 金額"
 ```
+
+## 大範圍標案篩選（整合 twgovsearch）
+經核實的公開第三方 ezbid.tw 搜尋支援關鍵字、機關、WORK/SERV/PPTY、預算 huge/large/medium 與 page 分頁；依當前頁面實測參數，按條件查詢、去重及交叉驗證。詳情頁以機關代碼＋案號辨識，不把第三方延遲資料當即時官方證據。完整投標名單及批次資料庫委派 ezbid-bidders。統編、廠商舊名及地址異動交叉確認；CSV 供 Excel 使用 UTF-8 BOM。不得繞過登入或存取控制。政府採購法條文查詢交共用法規工具，不啟動標案搜尋。
