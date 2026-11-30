@@ -92,3 +92,5 @@ build_reportskill/
 - Python 3.8+
 - python-docx, lxml, pywin32 (optional, for .doc support)
 - Windows (for pywin32 .doc 讀取)
+
+新增審核通知草稿及核復規則：[notice-reply.md](references/notice-reply.md)。--disposition 可指定已確認處理意見；正式通知需範本。
