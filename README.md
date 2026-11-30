@@ -2,16 +2,16 @@
 
 個人 Codex 技能集合，主要用於政府審計、地方情資、資料蒐集、第二大腦維護、簡報、3D 與影音製作。
 
-> **完整安裝包預設規則（適用 ZIP 下載、git clone 及 Agent 批次安裝）：審計第二大腦一律優先且只啟用 2.0（`audit-secondbrain-setup-2-0`）。** 舊版 `audit-secondbrain-setup` 留在原始倉庫，供歷史相容及參考文件／腳本使用，不列入全新安裝的啟用清單；其他技能照常安裝。既有使用者先用 2.0 檢查並增量升級，驗證成功後才在使用者授權下停用舊版入口，保留原 Vault、設定、腳本及必要 MCP 備援。不得重複安裝或重建資料庫。
+> **完整安裝包：審計第二大腦只保留 `audit-secondbrain-setup-2-0`（2.1 規格，仍稱 2.0 技能）。** 舊版已由目前分支移除，Git 歷史可回復；既有使用者先備份、增量更新並驗證後，再移出本機舊入口，保留原 Vault、設定及必要備援。其他技能獨立使用。
 
 ## 目錄
 
-- `skills/`：Codex 個人技能，共 36 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
+- `skills/`：Codex 個人技能，共 38 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
 - `.github/`：GitHub 設定。
 
 ## 審計第二大腦 2.0（2026-11-30 新增）
 
-新版：[audit-secondbrain-setup-2-0](skills/audit-secondbrain-setup-2-0/SKILL.md)；舊版：[audit-secondbrain-setup](skills/audit-secondbrain-setup/SKILL.md) 保留不變。2.0 是整套技能安裝包的預設且唯一啟用的第二大腦版本；舊版僅供相容及參考，不會自動覆蓋既有安裝。
+唯一新版：[audit-secondbrain-setup-2-0](skills/audit-secondbrain-setup-2-0/SKILL.md)。舊版已從目前分支刪除。
 
 | 項目 | 舊版 | 2.0 |
 |---|---|---|
@@ -23,7 +23,21 @@
 官方來源：[obsidian-skills](https://github.com/obsidianmd/obsidian-skills)、[CLI 文件](https://help.obsidian.md/cli)。Skills 是操作指引，不是 MCP Server。
 
 
-**2.0.1 功能完整化及精簡（2026-11-30）**：[新版 README](skills/audit-secondbrain-setup-2-0/README.md)｜[新舊功能逐項對照](skills/audit-secondbrain-setup-2-0/references/parity.md)。保留人員資料、標準目錄、三模板、CLAUDE.md 相容及 AGENTS.md、PCode、Web Clipper、每週重整、批次／單檔轉換、四層分類、去重清冊及意見索引；按需載入，不必讀舊版完整指南。既有環境及資料不重建。實機測試仍待執行，不能以靜態對照代替驗收。
+**2.1 功能完整化及精簡（2026-11-30）**：[新版 README](skills/audit-secondbrain-setup-2-0/README.md)｜[新舊功能逐項對照](skills/audit-secondbrain-setup-2-0/references/parity.md)。保留人員資料、標準目錄、三模板、CLAUDE.md 相容及 AGENTS.md、PCode、Web Clipper、每週重整、批次／單檔轉換、四層分類、去重清冊及意見索引；按需載入，不必讀舊版完整指南。既有環境及資料不重建。實機測試仍待執行，不能以靜態對照代替驗收。
+
+
+## 審計全生命週期整合（2.1 規格）
+[審計白名單及唯一職責](skills/audit-secondbrain-setup-2-0/references/routing.md)。第二大腦僅管理審計知識及按需調度；Blender、簡報、影音、圖像動畫、遊戲、寵物、語音助理、通用開發均獨立；GIS 僅匯入經授權成果。歷史意見分類／提取／去重／索引由第二大腦唯一維護。PCode 與採購決標查詢分流，OCR 共用。
+
+| 功能 | 入口 |
+|---|---|
+| 知識管理 | [audit-secondbrain-setup-2-0](skills/audit-secondbrain-setup-2-0/SKILL.md) |
+| 調查報告、審核通知草稿及核復 | [audit-report-builder](skills/build_reportskill/SKILL.md) |
+| 總決算審核意見 | [final-accounts-audit-opinion](skills/final-accounts-audit-opinion/SKILL.md) |
+| 採購申訴判斷書簽文 | [audit-judgment-draft](skills/audit-judgment-draft/SKILL.md) |
+| 共用 OCR | [ocr-scanned-files](skills/ocr-scanned-files/SKILL.md) |
+
+正式審核通知需機關核定範本；目前提供一般 Word 草稿及核復規則，不自動發文。Windows 安裝、升級、OCR、PCode、Word 及機關範本仍需實機驗收。
 
 ### 安裝與升級
 
@@ -31,7 +45,7 @@
 2. 新使用者輸入「審計第二大腦 2.0 安裝」；既有使用者輸入「審計第二大腦 2.0 更新」。新版先檢查本機、Vault 及官方技能，再提出必要差異，遵循權限及機關資安規範。
 3. 其他指令：「審計第二大腦 2.0 檢查」、「審計第二大腦 2.0 修復」、「審計第二大腦 2.0 版本」。原有 `/資料處理`、調查計畫、工作底稿與知識重整規則維持。
 
-**目前狀態：** 2.0.1 已提供精簡主指令、個人化建置、完整審計業務規則、功能對照及 PCode 腳本；尚未完成 Windows 本機端到端測試或獨立自動安裝腳本。安裝/啟用 CLI 可能需使用者授權；不宣稱已通過驗收。GitHub 更新不會自動同步到既有使用者電腦。非公開審計資料不得傳往未核准服務。
+**目前狀態：** 2.1 已提供精簡主指令、個人化建置、完整審計業務規則、功能對照及 PCode 腳本；尚未完成 Windows 本機端到端測試或獨立自動安裝腳本。安裝/啟用 CLI 可能需使用者授權；不宣稱已通過驗收。GitHub 更新不會自動同步到既有使用者電腦。非公開審計資料不得傳往未核准服務。
 
 
 ## 技能索引
@@ -40,12 +54,14 @@
 
 | 技能 | 功能 | 快速指令 |
 |---|---|---|
-| `audit-secondbrain-setup`（舊版，預設不啟用） | 舊版 Obsidian、MCP、CLAUDE.md 設定，供歷史相容及參考。 | `第二大腦安裝`、`審計第二大腦設定` |
 | [audit-secondbrain-setup-2-0](skills/audit-secondbrain-setup-2-0/SKILL.md) | 審計第二大腦 2.0：官方 Obsidian Skills／CLI、自動偵測及增量升級（整包預設唯一啟用版）。 | `審計第二大腦 2.0 安裝`、`審計第二大腦 2.0 更新` |
 | `audit-working-paper` | 依查核事實及案例產出四階段審計工作底稿，含金額認定與罰則取捨、查核事實總數明細表（表號、5 欄限制、項次引用）及交稿檢核，並產出 MD 與 Word。 | `生成工作底稿`、`working-paper` |
 | `audit-investigation-plan` | 依調查主題產出調查計畫，並可接續產出法規、調閱資料清單及缺失評估問卷。 | `生成調查計畫`、`investigation-plan` |
 | `audit-info-publish` | 參考審計部近 2 年類似案例，撰寫正式重要審計資訊發布稿。 | `寫審計資訊`、`audit-info-publish` |
 | `audit-report-builder`（資料夾：`build_reportskill`） | 彙整調查計畫與工作底稿，產出完整調查報告。 | `彙整調查報告`、`audit-report` |
+| `final-accounts-audit-opinion` | 總決算審核意見 | `生成總決算審核意見` |
+| `audit-judgment-draft` | 採購申訴判斷書簽文 | `寫判斷書簽` |
+| `ocr-scanned-files` | 共用掃描文件 OCR | `批次 OCR` |
 | `gov-intelligence` | 蒐集地方政府與公共議題資訊，分析事件脈絡、風險及審計切入點。 | `情資分析`、`地方情資`、`gov-intelligence` |
 
 ### 採購、司法與資料蒐集
@@ -135,9 +151,9 @@
 
 ### 完整安裝包的版本選擇（必讀）
 
-- 全新安裝：安裝其他所有所需技能時，只將 `skills/audit-secondbrain-setup-2-0/` 註冊至 Codex 的技能搜尋目錄；排除 `skills/audit-secondbrain-setup/` 作為可觸發技能。2.0.1 已內建分流參考文件與 PCode 工具；須完整複製 2.0 資料夾（含 references、scripts），不必載入舊版完整指南。保留舊版 GitHub 資料夾。
+- 全新安裝：複製完整 `skills/audit-secondbrain-setup-2-0/`（含 references、scripts）；依任務安裝其他專用技能，舊版已不在目前分支。
 - 既有安裝：先同步 2.0，執行「審計第二大腦 2.0 更新」，成功驗證後，經使用者授權將舊版入口移出技能搜尋範圍或以宿主權限停用；失敗則保留舊版可用。禁止覆蓋原有 Vault、重複安裝依賴或重複建立排程。
-- AI Agent 依 README 安裝整包時必須按本規則篩選，不得無差別複製所有技能或執行舊版 mcpvault 強制安裝流程。舊版必要參考檔案仍可供 2.0 讀取；其他相依技能的舊 MCP 呼叫須先驗證相容性。
+- AI Agent 依 README 安裝整包時必須按本規則篩選，不得無差別複製所有技能或執行舊版 mcpvault 強制安裝流程。新版不依賴舊版檔案；其他相依技能的舊 MCP 呼叫須先驗證相容性。
 - 下載 ZIP 或 clone 只取得檔案，並不會自動執行安裝。本規則適用人工及 Agent 安裝；未驗證獨立安裝包腳本，不宣稱下載即已啟用。
 
 1. 將本倉庫需要啟用的 `skills/<技能名稱>/` 複製到 Codex 的個人技能目錄，整包安裝須排除舊版第二大腦入口。
