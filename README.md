@@ -4,8 +4,30 @@
 
 ## 目錄
 
-- `skills/`：Codex 個人技能，共 35 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
+- `skills/`：Codex 個人技能，共 36 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
 - `.github/`：GitHub 設定。
+
+## 審計第二大腦 2.0（2026-11-30 新增）
+
+新版：[audit-secondbrain-setup-2-0](skills/audit-secondbrain-setup-2-0/SKILL.md)；舊版：[audit-secondbrain-setup](skills/audit-secondbrain-setup/SKILL.md) 保留不變。新版為明確觸發的獨立 Agent Skill，不會自動覆蓋既有安裝。
+
+| 項目 | 舊版 | 2.0 |
+|---|---|---|
+| Obsidian 操作 | mcpvault MCP | 官方 Skills + CLI 優先；授權本機檔案及舊 MCP 備援 |
+| 安裝 | 舊版流程 | 先偵測；缺少才安裝、必要才更新 |
+| 既有 Vault | 原有資料結構 | 保留原路徑、筆記、附件、分類、索引與個人設定 |
+| 驗證 | MCP 連線檢查 | 實際讀寫、相容性及重複執行測試 |
+
+官方來源：[obsidian-skills](https://github.com/obsidianmd/obsidian-skills)、[CLI 文件](https://help.obsidian.md/cli)。Skills 是操作指引，不是 MCP Server。
+
+### 安裝與升級
+
+1. 依本倉庫既有 Codex 安裝方式，把 `skills/audit-secondbrain-setup-2-0/` 同步至宿主技能目錄；保留舊技能及參考腳本。
+2. 新使用者輸入「審計第二大腦 2.0 安裝」；既有使用者輸入「審計第二大腦 2.0 更新」。新版先檢查本機、Vault 及官方技能，再提出必要差異，遵循權限及機關資安規範。
+3. 其他指令：「審計第二大腦 2.0 檢查」、「審計第二大腦 2.0 修復」、「審計第二大腦 2.0 版本」。原有 `/資料處理`、調查計畫、工作底稿與知識重整規則維持。
+
+**目前狀態：** 2.0 已提供 SKILL.md 指令規範，尚未完成 Windows 本機端到端測試或獨立自動安裝腳本。安裝/啟用 CLI 可能需使用者授權；不宣稱已通過驗收。GitHub 更新不會自動同步到既有使用者電腦。非公開審計資料不得傳往未核准服務。
+
 
 ## 技能索引
 
@@ -14,6 +36,7 @@
 | 技能 | 功能 | 快速指令 |
 |---|---|---|
 | `audit-secondbrain-setup` | 建置或修復 Obsidian、MCP、CLAUDE.md 與審計第二大腦設定。 | `第二大腦安裝`、`審計第二大腦設定` |
+| [audit-secondbrain-setup-2-0](skills/audit-secondbrain-setup-2-0/SKILL.md) | 審計第二大腦 2.0：官方 Obsidian Skills／CLI、自動偵測及增量升級。 | `審計第二大腦 2.0 安裝`、`審計第二大腦 2.0 更新` |
 | `audit-working-paper` | 依查核事實及案例產出四階段審計工作底稿，含金額認定與罰則取捨、查核事實總數明細表（表號、5 欄限制、項次引用）及交稿檢核，並產出 MD 與 Word。 | `生成工作底稿`、`working-paper` |
 | `audit-investigation-plan` | 依調查主題產出調查計畫，並可接續產出法規、調閱資料清單及缺失評估問卷。 | `生成調查計畫`、`investigation-plan` |
 | `audit-info-publish` | 參考審計部近 2 年類似案例，撰寫正式重要審計資訊發布稿。 | `寫審計資訊`、`audit-info-publish` |
