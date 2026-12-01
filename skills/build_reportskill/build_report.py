@@ -619,7 +619,7 @@ def _add_level1(doc, text):
     r._element.rPr.rFonts.set(qn('w:eastAsia'), '標楷體')
     r.font.size = Pt(16)
 
-def build_report(template_path, output_path, plan, wp_list, disposition=None):
+def build_report(template_path, output_path, plan, wp_list):
     doc = Document(template_path)
     body = doc.element.body
     sectPr = body.find(qn('w:sectPr'))
@@ -788,7 +788,7 @@ def build_report(template_path, output_path, plan, wp_list, disposition=None):
 
     # ======== 捌、擬議處理意見 ========
     _add_heading(doc, "捌、擬議處理意見")
-    add_para(doc, disposition or "【待確認：依各機關查核事項及核定處理方式填列，不得逕行函送。】")
+    add_para(doc, "上開查核意見，擬分別通知南澳鄉及大同鄉公所注意檢討改善，並將調查結果（調查報告及審核通知）函送第五廳彙辦，電子檔案另送至第五廳承辦人員電子郵件信箱（phuang@mail.audit.gov.tw）。")
 
     # ======== 玖、附錄 ========
     _add_heading(doc, "玖、附錄")
@@ -815,7 +815,6 @@ def main():
     parser.add_argument("--template", default=None,
                         help="樣板檔路徑（預設使用內建樣板）")
     parser.add_argument("--output", default=None, help="輸出檔路徑")
-    parser.add_argument("--disposition", help="經確認的擬議處理意見")
     args = parser.parse_args()
 
     # 樣板與輸出路徑
@@ -867,7 +866,7 @@ def main():
     # 建立報告
     print("\n[3/4] 建立調查報告...")
     try:
-        build_report(template, output, plan, wp_list, args.disposition)
+        build_report(template, output, plan, wp_list)
         print("[4/4] 完成！")
     except Exception as e:
         print(f"  ERR: {e}")

@@ -6,7 +6,7 @@ description: 生成調查計畫技能 — 根據使用者提供之調查主題�
 # 生成調查計畫技能
 
 > 本技能依審計第二大腦 vault 之 CLAUDE.md 中「調查計畫生成規則」及「生成後續作業」規範撰寫。
-> **先備條件**：使用已驗證第二大腦 2.0 Vault 的 CLAUDE.md、get_pcode.py 及目錄；未安裝時使用明確來源完成可用部分，法規仍須實際驗證。
+> **先備條件**：需已完成審計第二大腦安裝及設定（audit-secondbrain-setup），vault 中已有 CLAUDE.md、get_pcode.py 及對應目錄結構。
 
 ## 工作流程
 

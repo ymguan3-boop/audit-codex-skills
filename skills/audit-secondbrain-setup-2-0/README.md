@@ -1,11 +1,8 @@
 # 審計第二大腦 2.0 — Codex
-唯一第二大腦版本；安裝完整資料夾（含 references、scripts），舊版已由目前分支移除，Git 歷史可回復。
+預設版；舊版 audit-secondbrain-setup 僅歷史相容。安裝此資料夾（含 references、scripts），不需啟用舊版。
 - [SKILL.md](SKILL.md)：安裝、更新、檢查、修復及日常分流
 - [建置與個人化](references/bootstrap.md)：人員、資料夾、模板、依賴
 - [審計業務規則](references/audit-workflow.md)：轉換、分類、索引、排程
 - [新舊功能對照](references/parity.md)：靜態盤點及限制
 - [法規 PCode 工具](scripts/get_pcode.py)
-新版規格 2.1。完整保留舊版業務能力，按需載入，減少重複安裝與過時 MCP 設定。尚未在使用者電腦實測；安裝依 Agent 執行，並非獨立的一鍵安裝程式。
-
-- [審計技能白名單及調度](references/routing.md)：非審計技能獨立，按需使用。
-- 審核通知為草稿，正式樣板及本機端到端驗收尚待確認。
+新版規格 2.0.1。完整保留舊版業務能力，按需載入，減少重複安裝與過時 MCP 設定。尚未在使用者電腦實測；安裝依 Agent 執行，並非獨立的一鍵安裝程式。
