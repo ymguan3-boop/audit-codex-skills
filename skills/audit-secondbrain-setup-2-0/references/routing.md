@@ -16,6 +16,6 @@
 | 總決算審核意見 | final-accounts-audit-opinion |
 | 重要政府審計資訊 | audit-info-publish |
 | 採購申訴判斷書簽文 | audit-judgment-draft |
-| /資料處理掃描件 OCR | audit-workflow.md → ocr-routing.md；Tesseract 雙工為一般預設，複雜版面用 MinerU；PaddleOCR 技能僅於明確指定或核准時使用 |
+| /資料處理掃描件 OCR | audit-workflow.md → ocr-routing.md；PaddleOCR 為一般掃描預設，複雜版面／表格用 MinerU；不對同一文件預設連跑兩套 |
 工作底稿只讀案例；需要整理時才委派第二大腦。新生成未核定稿不可當歷史正式案例。各文件依案件識別、機關、來源、版本連接；保留歷史證據。法規與決標為不同查詢，禁止互相誤觸。
 排除 Blender、一般3D、簡報、影音、圖像動畫、遊戲、寵物、語音助理、通用 GitHub／開發：不納入第二大腦安裝依賴、健康檢查、調度、重整。GIS/QGIS/GeoLibre 獨立使用，僅匯入經授權的查核成果。開收工及初始化仍屬宿主獨立功能，審計筆記只按授權同步；非公開資料不得推送。

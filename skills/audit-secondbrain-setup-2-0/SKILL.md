@@ -4,9 +4,9 @@ description: 審計第二大腦 2.0（Codex）— 預設知識管理入口，安
 ---
 
 # 審計第二大腦 2.0 — Codex
-規格修訂 2.3（2026-12-03）。保留原有審計功能，僅替換過時 MCP 安裝及重複指令；官方 Skills 是操作指引，不是 MCP Server。
+規格修訂 2.4（2026-12-03）。保留原有審計功能，僅替換過時 MCP 安裝及重複指令；官方 Skills 是操作指引，不是 MCP Server。
 官方：https://github.com/obsidianmd/obsidian-skills | CLI：https://help.obsidian.md/cli
-本技能為唯一第二大腦入口；舊版已從目前分支刪除。既有本機舊版先備份，驗收成功後移出技能搜尋範圍；失敗回復本機備份。不重新安裝或刪除原 Vault。掃描件轉 Markdown 依 `references/ocr-routing.md` 分流：一般文件採 Tesseract 雙工，複雜版面或表格採本機 MinerU；若需要的引擎、語系或模型缺少，依可信來源自動下載、安裝、設定並驗證後接續處理。執行檔與模型不放入技能目錄。
+本技能為唯一第二大腦入口；舊版已從目前分支刪除。既有本機舊版先備份，驗收成功後移出技能搜尋範圍；失敗回復本機備份。不重新安裝或刪除原 Vault。掃描件轉 Markdown 依 `references/ocr-routing.md` 分流：一般掃描文件採本機 PaddleOCR，複雜版面或表格採本機 MinerU；若需要的引擎、語系或模型缺少，依可信來源自動下載、安裝、設定並驗證後接續處理。執行檔與模型不放入技能目錄。
 
 按需讀取 [審計技能白名單及調度](references/routing.md)；非審計技能不安裝、不檢查、不調度。
 

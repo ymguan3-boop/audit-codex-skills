@@ -2,64 +2,53 @@
 
 ## 執行原則
 
-僅當 PDF 沒有可用文字層，或圖片需要辨識時才啟動 OCR。先判斷頁面版面，再檢查對應引擎、語系或模型是否可用；缺項時依下列可信來源自動下載、安裝及設定，驗證通過後接續本批次，不要因一般缺項中止整批工作。安裝只發生在使用者電腦／使用者快取，不將執行檔、套件環境、語言模型或 MinerU 權重放入技能目錄或 GitHub。
+僅在 PDF 無可用文字層或圖片需要辨識時啟動 OCR。一般掃描文字採本機 PaddleOCR；多欄、表格密集、圖文混排或閱讀順序不明時採 MinerU Standard。按文件分流，一般不對同一份文件連續跑兩個引擎。缺少當次需要的套件或模型時，依可信來源自動下載、安裝、設定、驗證後續跑。
 
-安裝前先辨識 OS、CPU 架構、可用磁碟空間、套件管理器及權限；只在當次處理需要的引擎缺少時安裝。已存在且版本可用就沿用，不升級、不重裝。回報預計下載大小及安裝來源；使用者已授權按需安裝，不必再逐次詢問。需 UAC／系統管理員核准、機關政策阻擋或套件來源無法驗證時，停在該步驟並說明使用者需完成的動作；不可繞過權限或假稱安裝成功。
+安裝前辨識 OS、Python、CPU 架構、可用磁碟空間、套件管理器及權限。沿用已安裝且相容的版本，不升級、不重裝。PaddlePaddle/PaddleOCR 放在使用者資料目錄的隔離 Python 環境；MinerU 放在 uv 隔離環境；模型只放各引擎的使用者快取。執行檔、套件與模型不放技能目錄或 GitHub。使用者已授權 OCR 引擎在處理時按需安裝，不必逐次重問；遇到 UAC／系統管理員核准、磁碟空間不足或來源驗證失敗，停下並清楚說明，不繞過權限。
 
 ## 引擎選擇
 
-| 文件型態 | 引擎 | 併行方式 |
+| 文件型態 | 引擎 | 工作方式 |
 |---|---|---|
-| 一般印刷文字、單欄或版面簡單，主要目標為快速轉成 MD | Tesseract CLI，繁中語系 | 同時最多 2 個 OCR 工作 |
-| 多欄、表格密集、表單、圖文混排、閱讀順序不明，或 Tesseract 抽查結構不佳 | MinerU 本機解析，優先使用該版本支援的 Standard tier；只有單純辨識需求才用 Basic | 一次 1 個 MinerU 解析工作 |
-| 引擎不支援、安裝失敗或指定要用其他引擎 | 先記錄原因，再使用已安裝且可驗證的備援；必要時回報阻礙 | 不得把失敗當作成功 |
+| 一般掃描文字、單欄、一般印刷文件 | PaddleOCR（本機 CPU 推論，使用該環境驗證過的繁中辨識模型） | 使用共用模型實例處理批次；舊版 `ocr_scanned_files.py` 逐份處理，不得重複啟動多個程序共寫同一處理紀錄 |
+| 表格密集、多欄、表單、圖文交錯、閱讀順序不明，或 PaddleOCR 抽樣後版面結構不足 | MinerU 本機 Standard tier | 同時只跑 1 個解析工作 |
+| 選定引擎無法安裝或樣本品質不合格 | 記錄原因；先檢查另一引擎是否適合文件，再回報阻礙 | 不得把失敗標為成功 |
 
-MinerU Standard 首次準備模型約需下載 2–3 GB，會使用較多記憶體；先告知下載量並確認本機有足夠空間，再自動下載。不要同時啟動多個 MinerU 工作。解析私人文件時只用本機 CLI，不使用雲端 OCR、遠端 API 或線上 Demo。
+MinerU Basic 適用 OCR、公式與表格；Standard 加入 VLM 以處理更複雜版面。模型下載前先告知預估容量並檢查快取磁碟空間。複雜文件使用 MinerU Standard，避免與 PaddleOCR 同時載入多個大型模型。私人文件只在本機 CLI 解析，不使用雲端 OCR、遠端 API 或線上 Demo。
 
-## Tesseract 缺項處理（Windows 優先）
+## PaddleOCR 缺項處理（CPU 優先）
 
-1. 先查 PATH、常見安裝路徑與登錄資訊；僅 `Get-Command` 找不到不足以判定未安裝。測試 `tesseract --version` 和 `tesseract --list-langs`。
-2. 未安裝且為 Windows 時，確認 `winget` 可用，再使用 Microsoft winget source 的套件 `UB-Mannheim.TesseractOCR` 安裝。此套件來源為 UB Mannheim Windows installer，winget manifest 會驗證安裝檔雜湊：
+1. 只在本批次真的含掃描件時檢查 PaddleOCR。先查技能既有 OCR 腳本要求的版本、Python 執行檔與使用者模型快取；已可用就沿用。
+2. 缺少 PaddlePaddle/PaddleOCR 時，以 uv 建立使用者層級隔離環境（建議 Python 3.12），不安裝到系統 Python。依 PaddleOCR 官方相容表選 CPU wheel，先從 PaddlePaddle 官方 CPU 套件來源安裝 PaddlePaddle，再從 PyPI 安裝與舊腳本 API 相容的 PaddleOCR 3.x；不要盲目 `upgrade` 現有環境。
 
    ```powershell
-   winget install --id UB-Mannheim.TesseractOCR --exact --source winget --accept-source-agreements --accept-package-agreements
+   $env:OCR_ENV = Join-Path $env:LOCALAPPDATA 'audit-secondbrain\paddleocr'
+   uv venv --python 3.12 $env:OCR_ENV
+   $py = Join-Path $env:OCR_ENV 'Scripts\python.exe'
+   uv pip install --python $py --index-url 'https://www.paddlepaddle.org.cn/packages/stable/cpu/' 'paddlepaddle>=3,<4'
+   uv pip install --python $py 'paddleocr>=3,<4'
+   & $py -c 'import paddle, paddleocr; print(paddle.__version__, paddleocr.__version__)'
    ```
 
-   安裝完成重新查找實際 `tesseract.exe`，把其所在資料夾加入目前處理程序的 PATH；不要為了找得到命令而任意改寫全域 PATH。其他 OS 使用 Tesseract 官方安裝文件所列的套件管理器。
-3. 確認繁中 `chi_tra`；若任務需要簡中／英文，也確認 `chi_sim`／`eng`。缺少語系時，從 Tesseract 官方 `tessdata_fast` 儲存庫下載對應 `.traineddata` 至使用者快取目錄，執行時明確傳入 `--tessdata-dir`（或該程式支援的等效設定），不覆寫原安裝資料夾。僅下載模型資料，不執行下載內容。
-4. 再跑 `tesseract --version`、`--list-langs` 和一頁繁中樣本辨識；成功後記錄執行檔路徑、版本、語系及模型快取路徑。
+   若安裝器要求不同的 PaddlePaddle/Python 配對，依 PaddlePaddle 官方相容清單改用可用 wheel；不可改用來路不明的 GPU wheel。未驗證 GPU 前維持 CPU 推論，避免 CUDA／驅動衝突。
+3. 首次推論由 PaddleOCR 官方模型來源下載所需權重至使用者模型快取。下載後驗證模型可載入，對一頁繁中代表樣本辨識；相容性錯誤先調整隔離環境與腳本版本，不在系統 Python 補裝套件。
+4. 舊版批次腳本設定 `enable_mkldnn=False`；更換模型或 PaddlePaddle 版本後，先確認 CPU 推論可用再跑整批。記錄實際模型、版本、執行環境、頁數、耗時與錯誤。
 
 ## MinerU 缺項處理
 
-僅在檔案符合複雜版面分流時才準備 MinerU。先檢查 `mineru-kit --version`（或該版本 `--help`）與 `uv`。已存在的 MinerU 可直接使用，不升級。缺少 `uv` 時，使用 Astral 官方安裝說明或已驗證的 OS 套件來源安裝；不要執行未檢查的網路安裝腳本。
-
-Windows／Python 3.12 建議使用 uv 隔離工具環境安裝 MinerU 4.x，固定在 4.x 相容範圍，不用系統 Python：
-
-```powershell
-uv tool install --python 3.12 --from 'mineru>=4,<5' mineru-kit
-mineru-kit --version
-```
-
-依安裝版本的官方文件及 `mineru-kit models --help` 選擇本機後端；複雜版面優先 Standard tier。模型未就緒時，自動下載本機模型並驗證，例如：
-
-```powershell
-mineru-kit models download --tier standard
-mineru-kit models verify --tier standard
-mineru-kit models show
-```
-
-若版本不支援以上參數，先查該已安裝版本的官方文件及 CLI help，採用相同功能的有效命令，不要直接改裝其他版本。模型驗證成功後，對一份小型代表 PDF 執行本機試解析，確認 Markdown 有頁面內容、表格與閱讀順序可用，再接續整批。模型下載通常約 2–3 GB；下載位置使用 MinerU 使用者模型快取，不放技能目錄。解析前先依該版本官方設定停用遙測（支援時設定 `MINERU_TELEMETRY_DISABLED=1`）；確認 CLI 使用本機路徑且未設定遠端服務，絕不允許文件內容外傳。
+僅在文件符合複雜版面分流時才準備 MinerU。先檢查 `mineru-kit --version` 與模型狀態；已可用就沿用。缺少工具時，使用 Astral 官方 uv 安裝指引建立隔離工具環境，安裝與既有 Python 及 OS 相容的 MinerU 4.x。依安裝版本 CLI help 和官方文件下載 Standard 模型並執行 `models verify`；不得假設不同版本 CLI 參數相同。模型就緒後先解析一份小型代表 PDF，確認 Markdown 頁面、表格與閱讀順序，再接續批次。解析前依官方設定停用遙測（支援時設定 `MINERU_TELEMETRY_DISABLED=1`），確認本機解析且未設定遠端服務。
 
 ## 轉 Markdown 與品管
 
-- 對每份 PDF 先確認頁數與文字層；混合型 PDF 僅對缺少文字層的頁面 OCR，已有正確文字層的頁面不重跑。
-- Tesseract 每批最多 2 個工作；MinerU 同時間最多 1 個工作。依原始頁序合併，記錄引擎、版本、語系／tier、模型狀態、頁數、耗時及錯誤。
-- 每份文件產出 UTF-8 Markdown、frontmatter、來源檔名及頁碼／段落界線；保存原始檔，不將圖片 Base64 塞入 MD。完成後檢查頁數覆蓋、空白頁、亂碼、數字日期金額、標題層級與表格欄列。
-- 引擎安裝與模型驗證 PASS 才可繼續；樣本辨識不佳時切換另一個已準備引擎並留痕。無可用引擎時明確列出待處理檔案，不標示轉換成功。
+- 對每份 PDF 先確認頁數及文字層；混合型 PDF 僅對缺少文字層的頁面 OCR。
+- 使用原始頁序合併結果；每檔完成後更新處理紀錄，留下可續跑進度。未驗證舊腳本支援安全多工前，不得以多個程序同時改寫同一 JSON 紀錄。
+- 每份文件產出 UTF-8 Markdown、frontmatter、來源檔名及頁碼界線；檢查頁面覆蓋、空白、亂碼、金額日期、標題層級與表格欄列。
+- PaddleOCR 負責一般文字辨識；MinerU 負責複雜結構解析。抽樣品質不合格時依文件特性改用另一引擎並留痕；不能只看程序 exit code。
+- 解析機關文件不呼叫遠端模型或雲端服務。來源原檔保留，不把圖片 Base64 塞入 MD。
 
 ## 官方來源
 
-- Tesseract Windows 安裝器：[UB Mannheim](https://github.com/UB-Mannheim/tesseract/wiki)。
-- Tesseract 中文模型：[tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)。
-- uv 安裝：[Astral 官方文件](https://docs.astral.sh/uv/getting-started/installation/)。
-- MinerU 安裝：[Quick Start](https://opendatalab.github.io/MinerU/quick_start/)；模型：[Models and Configuration](https://opendatalab.github.io/MinerU/usage/model_source/)。
+- [PaddleOCR 安裝](https://www.paddleocr.ai/latest/en/version3.x/installation.html)；[PaddlePaddle CPU wheel](https://www.paddleocr.ai/latest/en/version3.x/paddlepaddle_installation.html)。
+- [PaddleOCR 一般 OCR 流程](https://www.paddleocr.ai/latest/en/version3.x/pipeline_usage/OCR.html)。
+- [MinerU tiers](https://opendatalab.github.io/MinerU/usage/tiers/)；[MinerU Quick Start](https://opendatalab.github.io/MinerU/quick_start/)；[MinerU 模型設定](https://opendatalab.github.io/MinerU/usage/model_source/)。
+- [uv 安裝](https://docs.astral.sh/uv/getting-started/installation/)。
