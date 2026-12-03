@@ -11,7 +11,7 @@ description: 審計第二大腦 2.0（Codex）— 預設知識管理入口，安
 ## 1. 分流（按需載入，禁止每次讀全套）
 - 「第二大腦／審計第二大腦（2.0）安裝」或設定 → install（辨識新建/遷移）；更新 → update；檢查 → check；修復 → repair；版本 → version。
 - install/update/repair：先唯讀盤點，再依差異讀 [建置與個人化](references/bootstrap.md)；只有需變更時執行，列出計畫、遵守授權。check/version 只讀，不啟動可能寫入狀態的操作、不安裝、不寫檔、不排程；版本遠端比較僅有網路且需要時進行。
-- /資料處理、轉換、分類、搜尋、新增筆記、知識重整 → 只檢查 Vault/後端及當前任務依賴，讀 [審計業務規則](references/audit-workflow.md) 的相關小節；調查計畫、工作底稿交 audit-investigation-plan、audit-working-paper。開工/收工沿用對應技能。日常不重做安裝或完整驗收。
+- /資料處理、轉換、分類、搜尋、新增筆記、知識重整 → 只檢查 Vault/後端及當前任務依賴，讀 [審計業務規則](references/audit-workflow.md) 的相關小節；調查計畫、工作底稿交 audit-investigation-plan、audit-working-paper（工作底稿含法規版本認定、無異常取捨、四向對應及表格不跨頁檢核）。開工/收工沿用對應技能。日常不重做安裝或完整驗收。
 
 ## 2. 偵測、安裝與增量更新
 辨識 Codex、OS、shell、網路需求、權限、Vault 路徑、舊設定/排程、已安裝工具及版本。優先實際路徑及已確認工作規則，多 Vault 詢問；無本機權限明確回報。只問缺少的使用者資料，保留原有個資及設定。新建才建立完整標準目錄、工作規則、三模板、索引/日誌、PCode、轉換工具、歡迎筆記、Web Clipper 及每週排程；既有只補缺及修復，詳 bootstrap。用本機 help 實測 CLI；既有可用工具不重裝。官方核心 Skills CLI/Markdown 優先，其他按需；安裝前核實官方來源與宿主安裝法。不得使用其他宿主設定格式或覆蓋其他 MCP。
