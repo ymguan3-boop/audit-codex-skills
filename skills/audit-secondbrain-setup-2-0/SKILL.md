@@ -6,7 +6,7 @@ description: 審計第二大腦 2.0（Codex）— 預設知識管理入口，安
 # 審計第二大腦 2.0 — Codex
 規格修訂 2.6（2026-12-03）。保留原有審計功能，僅替換過時 MCP 安裝及重複指令；官方 Skills 是操作指引，不是 MCP Server。
 官方：https://github.com/obsidianmd/obsidian-skills | CLI：https://help.obsidian.md/cli
-本技能為唯一第二大腦入口；舊版已從目前分支刪除。既有本機舊版先備份，驗收成功後移出技能搜尋範圍；失敗回復本機備份。不重新安裝或刪除原 Vault。掃描件轉 Markdown 依 `references/ocr-routing.md` 分流：一般掃描文件採本機 PaddleOCR 最新相容繁中模型（PP-OCRv6），複雜版面或表格採本機 MinerU；技能安裝／更新時驗證並準備 PaddleOCR 模型。每批 OCR 前依資料量與硬體估算 worker 工數，說明資源取捨並等使用者決定。執行檔與模型不放入技能目錄。
+本技能為唯一第二大腦入口；舊版已從目前分支刪除。既有本機舊版先備份，驗收成功後移出技能搜尋範圍；失敗回復本機備份。不重新安裝或刪除原 Vault。掃描件轉 Markdown 依 `references/ocr-routing.md` 分流：一般掃描文件採本機 PaddleOCR 最新相容繁中模型（PP-OCRv6），複雜版面或表格採本機 MinerU；技能安裝／更新時驗證並準備 PaddleOCR 模型。每批 OCR 前依資料量與硬體估算 worker 工數，說明資源取捨並等使用者決定。執行檔與模型不放入技能目錄；每批先在聊天列出 Tesseract／PaddleOCR／MinerU 可行方案、估計完成時間及品質證據，使用者選擇方案後才選工數並啟動。不可在無人工參考稿時捏造精確度百分比。
 
 按需讀取 [審計技能白名單及調度](references/routing.md)；非審計技能不安裝、不檢查、不調度。
 
