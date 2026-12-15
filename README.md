@@ -6,7 +6,7 @@
 
 ## 目錄
 
-- `skills/`：Codex 個人技能，共 36 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
+- `skills/`：Codex 個人技能，共 37 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
 - `.github/`：GitHub 設定。
 
 ## 審計第二大腦 2.0（2026-11-30 新增）
@@ -65,6 +65,11 @@
 | `qgisskill` | 自動化 QGIS 安裝、臺灣行政區圖資下載、圖層設定及地址資料載入。 | `QGIS 技能`、`qgisskill` |
 | `geolibre-analysis` | **GeoLibre 一般版（預設）**：免使用者 GitHub，分析後上傳官方 Share，以官方 Web Viewer 顯示；Excel/CSV/report/summary 以附件交付。 | `使用 GeoLibre 技能` |
 | `geolibre-github-analysis` | **GeoLibre GitHub 版（進階）**：GitHub Pages/Actions 自架、長期公開網址、完整 Git 留痕與大型成果託管。 | `使用 GeoLibre GitHub 版技能` |
+| [geoscene-3d](skills/geoscene-3d/SKILL.md) | GeoScene 3D：實景地景重建、四向近遠景查證、基地與街廓建模、電影式互動導覽及驗收。 | `使用 GeoScene 3D 技能` |
+
+### GeoScene 3D（2026-12-15 新增）
+
+[完整介紹、跨技能搭配及提示詞範例](skills/geoscene-3d/README.md)｜[技能指令](skills/geoscene-3d/SKILL.md)。以 GeoLibre / QGIS / GIS 3D 建立可靠資料骨架、GeoScene 3D 完成真實地景與四向驗收、3D Builder / 影音技能支援呈現。僅使用合法可建模來源；地圖分享網址用於指定地點，不擷取 Google 內容作模型。
 
 ### GeoLibre 兩版本快速比較
 

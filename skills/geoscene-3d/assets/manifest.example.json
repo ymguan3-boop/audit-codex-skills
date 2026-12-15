@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "project": {
+    "name": "合成測試案例，不得冒充實景",
+    "mode": "tour",
+    "scope": "synthetic",
+    "crs": "EPSG:3826",
+    "vertical_datum": "synthetic",
+    "precision_limit": "synthetic",
+    "date": "2026-12-15",
+    "public": false
+  },
+  "sources": [
+    {
+      "id": "S1",
+      "title": "合成測試資料（非真實建物）",
+      "locator": "synthetic fixture",
+      "license": "Synthetic demonstration",
+      "license_url": "not applicable: synthetic fixture only",
+      "attribution": "GeoScene synthetic fixture",
+      "acquired_at": "2026-12-15",
+      "data_date": "synthetic",
+      "coverage": "synthetic",
+      "precision": "synthetic",
+      "usage": [
+        "locate",
+        "reference",
+        "model",
+        "publish"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "A1",
+      "path": "geometry/sample.glb",
+      "kind": "geometry",
+      "source_ids": [
+        "S1"
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "id": "T1",
+      "name": "合成建物",
+      "identity_note": "synthetic test only",
+      "coordinates": [
+        121,
+        24
+      ],
+      "front_bearing": 0,
+      "asset_ids": [
+        "A1"
+      ],
+      "views": {
+        "front": {
+          "near": {
+            "status": "observed",
+            "source_ids": [
+              "S1"
+            ],
+            "note": "synthetic test only"
+          },
+          "far": {
+            "status": "observed",
+            "source_ids": [
+              "S1"
+            ],
+            "note": "synthetic test only"
+          }
+        },
+        "right": {
+          "near": {
+            "status": "observed",
+            "source_ids": [
+              "S1"
+            ],
+            "note": "synthetic test only"
+          },
+          "far": {
+            "status": "observed",
+            "source_ids": [
+              "S1"
+            ],
+            "note": "synthetic test only"
+          }
+        },
+        "back": {
+          "near": {
+            "status": "observed",
+            "source_ids": [
+              "S1"
+            ],
+            "note": "synthetic test only"
+          },
+          "far": {
+            "status": "observed",
+            "source_ids": [
+              "S1"
+            ],
+            "note": "synthetic test only"
+          }
+        },
+        "left": {
+          "near": {
+            "status": "observed",
+            "source_ids": [
+              "S1"
+            ],
+            "note": "synthetic test only"
+          },
+          "far": {
+            "status": "observed",
+            "source_ids": [
+              "S1"
+            ],
+            "note": "synthetic test only"
+          }
+        }
+      },
+      "qa": {
+        "identity": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "terrain": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "roads": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "water": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "footprints": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "structure": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "boundary": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "surroundings": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "vegetation": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "signs": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "render": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        },
+        "rights": {
+          "status": "pass",
+          "evidence": "synthetic test only - not actual QA"
+        }
+      }
+    }
+  ],
+  "tour": {
+    "stops": [
+      {
+        "id": "STOP1",
+        "target_id": "T1",
+        "required_assets": [
+          "A1"
+        ],
+        "status": "pass",
+        "evidence": "synthetic trace only",
+        "asset_ready_at": {
+          "A1": 100
+        },
+        "first_frame_at": 120,
+        "ready_at": 125,
+        "approach_at": 130
+      }
+    ],
+    "tests": {
+      "cold_load": {
+        "status": "pass",
+        "evidence": "synthetic test only - replace with actual evidence"
+      },
+      "slow_network": {
+        "status": "pass",
+        "evidence": "synthetic test only - replace with actual evidence"
+      },
+      "retry": {
+        "status": "pass",
+        "evidence": "synthetic test only - replace with actual evidence"
+      },
+      "navigation": {
+        "status": "pass",
+        "evidence": "synthetic test only - replace with actual evidence"
+      },
+      "pause_resume": {
+        "status": "pass",
+        "evidence": "synthetic test only - replace with actual evidence"
+      },
+      "mobile_layout": {
+        "status": "pass",
+        "evidence": "synthetic test only - replace with actual evidence"
+      },
+      "physical_device": {
+        "status": "pass",
+        "evidence": "synthetic test only - replace with actual evidence"
+      }
+    }
+  }
+}
