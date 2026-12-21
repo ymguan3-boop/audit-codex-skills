@@ -6,7 +6,7 @@
 
 ## 目錄
 
-- `skills/`：Codex 個人技能，共 37 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
+- `skills/`：Codex 個人技能，共 38 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
 - `.github/`：GitHub 設定。
 
 ## 審計第二大腦 2.0（2026-11-30 新增）
@@ -92,6 +92,7 @@
 | 技能 | 功能 | 快速指令 |
 |---|---|---|
 | `html-slide-builder` | 將教材、講義、PDF 或主題轉成 Reveal.js HTML 互動簡報（含 Firebase 互動）。 | `做 HTML 簡報`、`html-slide-builder` |
+| [cinematic-deck](skills/cinematic-deck/README.md) | 電影感 3D 故事簡報：主角劇情＋重點投影片，單一離線 HTML；支援中文旁白、內嵌影片、限時版與 PDF 輸出（原作 Gary Hsieh，MIT）。 | `做故事簡報`、`cinematic-deck` |
 | `soil-html-deck` | SOIL 風格單檔可攜式 HTML 簡報（HTML 變體）。 | `SOIL HTML 簡報`、`soil-html-deck` |
 | `soil-image-deck` | SOIL 風格圖片式投影片（全頁點陣圖→PPTX，視覺衝擊變體）。 | `圖片簡報`、`soil-image-deck` |
 | `soil-teaching-deck` | SOIL 風格可編輯教學型 PowerPoint（可編輯文字、認知負荷分析變體）。 | `教學簡報`、`soil-teaching-deck` |
@@ -161,6 +162,7 @@
 
 最後同步日期：2026-09-26（GeoLibre 改為一般版預設 + GitHub 進階版雙版本）
 最後同步日期：2026-10-07（新增 `github-mcp-setup`；`audit-secondbrain-setup` 加入步驟零強制檢查）
+最後同步日期：2026-12-21（新增 `cinematic-deck`）
 
 ## 技能驗證與資料整理（2026-10-05）
 

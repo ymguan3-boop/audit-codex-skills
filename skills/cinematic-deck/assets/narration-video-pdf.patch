@@ -1,0 +1,521 @@
+diff --git a/engine/src/audio/audio.js b/engine/src/audio/audio.js
+index 19c0f46..aec0d13 100644
+--- a/engine/src/audio/audio.js
++++ b/engine/src/audio/audio.js
+@@ -413,6 +413,30 @@ export function createAudio(opts = {}) {
+       }
+     }
+   };
++  // ---- spoken narration (deck/narration → window.__NARR = {'scene:beat': {d: delay, s: speech, a: base64 mp3}}).
++  // Every scene/beat change stops the line being spoken and starts that beat's line after its delay; music ducks under it.
++  const NAR = { key: '', cur: null, buf: {}, level: 1.0 };
++  const narData = () => (typeof window !== 'undefined' && window.__NARR) || null;
++  const narStop = () => {
++    const c = NAR.cur; NAR.cur = null; if (!c || !st.E) return;
++    const E = st.E, t = E.now; E.hold(c.g.gain, t); c.g.gain.linearRampToValueAtTime(0, t + 0.25);
++    try { c.src.stop(t + 0.3); } catch (e) { /* ignore */ }
++    if (E.musBus) { const g = E.musBus.gain; E.hold(g, t); g.setTargetAtTime(plan().level, t, 0.5); }
++  };
++  const narrate = (key) => {
++    narStop(); const D = narData(), c = D && D[key]; if (!c || !st.E) return;
++    const due = st.E.now + (c.d || 0);
++    const play = (buf) => {
++      if (NAR.key !== key || !st.E) return;
++      const E = st.E, t = Math.max(E.now + 0.02, due), src = E.ctx.createBufferSource(), g = E.ctx.createGain();
++      src.buffer = buf; g.gain.value = NAR.level; src.connect(g); g.connect(E.master); src.start(t);
++      NAR.cur = { src, g }; src.onended = () => { try { src.disconnect(); g.disconnect(); } catch (e) { /* ignore */ } if (NAR.cur && NAR.cur.src === src) NAR.cur = null; };
++      const mb = musBus().gain, end = t + (c.s || buf.duration);
++      E.hold(mb, E.now); mb.setTargetAtTime(plan().level * 0.42, Math.max(E.now, t - 0.3), 0.25); mb.setTargetAtTime(plan().level, end + 0.2, 0.8);
++    };
++    if (NAR.buf[key]) return play(NAR.buf[key]);
++    try { st.ctx.decodeAudioData(b64ToBuffer(c.a), (b) => { NAR.buf[key] = b; play(b); }, note); } catch (e) { note(e); }
++  };
+   if (!st.offline && typeof setInterval !== 'undefined') setInterval(safe(() => { if (running() && st.E && performance.now() - st.lastUpd > 300) tick(); }), 200);
+   if (st.offline) ensure();
+ 
+@@ -456,10 +480,12 @@ export function createAudio(opts = {}) {
+       if (!running() || !ensure()) { st.beat = beat; return; }
+       if (st.scene && st.playing !== st.scene) { st.beat = beat; if (st.started) switchScene(); else startBed(1.5); st.started = true; }
+       else if (beat !== st.beat) { st.beat = beat; st.bed && st.bed.to(beat); duckAmb(); }
++      const nk = st.scene ? `${st.scene}:${beat}` : '';
++      if (!st.offline && nk !== NAR.key) { NAR.key = nk; narrate(nk); }
+       tick();
+     }),
+     stats: () => ({ state: st.ctx ? st.ctx.state : 'none', running: running(), scene: st.scene, beat: st.beat, bank: bank.stats(), voices: st.bed ? st.bed.list.length : 0, music: st.mus ? st.mus.key : null, amb: st.amb ? st.amb.key : null, sfxLast: MUS.sfxLast || null, decoded: Object.keys(MUS.buf), musicErr: Object.keys(MUS.busy).filter((k) => MUS.busy[k] === 'failed'), busy: { ...MUS.busy }, playing: st.playing, error: st.err ? String(st.err.message || st.err) : null }),
+-    _: st, _mus: MUS, _want: () => [...want()],
++    _: st, _mus: MUS, _nar: NAR, _want: () => [...want()],
+   };
+   return api;
+ }
+diff --git a/engine/src/boot.js b/engine/src/boot.js
+index 4641d48..5616567 100644
+--- a/engine/src/boot.js
++++ b/engine/src/boot.js
+@@ -4,6 +4,7 @@ const tr = (en, ko) => { const l = document.documentElement.lang || ''; return l
+ import { loadFonts } from './engine/text.js';
+ import { createDeck } from './engine/deck.js';
+ import { installUI } from './engine/ui.js';
++import { installVideo } from './engine/video.js';
+ 
+ export async function boot({ scenes, transitions, audio }) {
+   const errors = [];
+@@ -87,7 +88,7 @@ export async function boot({ scenes, transitions, audio }) {
+   const id = m && scenes.some((s) => s.id === m[1]) ? m[1] : scenes[0].id;
+   await deck.start(id, m && m[2] ? +m[2] - 1 : 0);
+   if (!qs.has('headless')) { const hold = () => deck.freeze(document.body.classList.contains('upright')); addEventListener('resize', hold); addEventListener('rotate-sync', hold); hold(); }
+-  if (!qs.has('headless')) installUI(deck, scenes);
++  if (!qs.has('headless')) { installUI(deck, scenes); if (document.readyState === 'loading') await new Promise((r) => addEventListener('DOMContentLoaded', r, { once: true })); deck.video = installVideo(deck, scenes); }
+   // the rest of the scenes are prepared in the background while the first one plays (?full waits for all up front)
+   if (!qs.has('headless') && !qs.has('quick')) setTimeout(() => deck.warmRest(), 1500);
+   window.ready = true;
+diff --git a/engine/src/engine/video.js b/engine/src/engine/video.js
+new file mode 100644
+index 0000000..96c98ad
+--- /dev/null
++++ b/engine/src/engine/video.js
+@@ -0,0 +1,34 @@
++// 內嵌影片：某一拍標記 { video: true } 時，在畫面區疊上真正的播放器（有封面、播放列、全螢幕）。
++// 手動：點播放鈕或按空白鍵播放／暫停，→ 略過。自動播放（A / ?auto）：自動播完整支影片再往下走。
++// 播放中靜音簡報配樂；離開這一拍就停下並倒回開頭。
++export const VIDEO_RECT = { x: 290, y: 163, w: 1340, h: 753.75 };       // 邏輯座標 1920×1080，落在上下黑邊之間
++export function installVideo(deck, scenes) {
++  const src = window.__VIDEO; if (!src) return null;
++  const bin = atob(src), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
++  window.__VIDEO = null;
++  const R = VIDEO_RECT, box = document.createElement('div'); box.className = 'vid';
++  box.style.cssText = `left:${R.x / 19.2}%;top:${R.y / 10.8}%;width:${R.w / 19.2}%;height:${R.h / 10.8}%`;
++  box.innerHTML = '<video controls playsinline preload="metadata" controlslist="nodownload" aria-label="內嵌影片"></video><button type="button" class="go" aria-label="播放影片"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg></button>';
++  document.getElementById('ui').append(box);
++  const v = box.querySelector('video'), go = box.querySelector('.go');
++  v.poster = (window.__ASSETS || {}).vid_cover || ''; v.src = URL.createObjectURL(new Blob([u8], { type: 'video/mp4' }));
++  for (const e of ['pointerdown', 'pointerup', 'click', 'contextmenu']) box.addEventListener(e, (x) => x.stopPropagation());
++  let on = false, autoRun = false, ducked = false;
++  const quiet = (q) => { if (q === ducked) return; ducked = q; deck.audio.mute(q || deck.muted); };
++  const release = () => { if (autoRun) { autoRun = false; deck.hold(false); } };
++  const play = async () => { try { await v.play(); } catch { v.muted = true; try { await v.play(); } catch { release(); } } };
++  go.addEventListener('click', play);
++  v.addEventListener('play', () => { box.classList.add('playing'); quiet(true); });
++  v.addEventListener('pause', () => { box.classList.remove('playing'); quiet(false); });
++  v.addEventListener('ended', () => { quiet(false); if (autoRun) { release(); deck.advance(); } });
++  const tick = () => {
++    requestAnimationFrame(tick);
++    const i = deck.info(), b = scenes[i.index].beats[i.beat], s = deck.R[i.index].s, want = !!(b && b.video) && !deck.trans && s.since[i.beat] > 2.2;
++    if (want === on) { if (on && deck.auto && !autoRun && v.paused && !v.ended && v.currentTime === 0) { autoRun = true; deck.hold(true); play(); } return; }
++    on = want; box.classList.toggle('on', on);
++    if (!on) { v.pause(); try { v.currentTime = 0; } catch { /* not loaded */ } release(); if (document.fullscreenElement === v) document.exitFullscreen().catch(() => {}); }
++  };
++  tick();
++  addEventListener('keydown', (e) => { if (on && (e.key === ' ' || e.key === 'Enter') && !document.querySelector('.toc,.over')) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) (v.paused ? play() : v.pause()); } }, true);
++  return { video: v, get on() { return on; } };
++}
+diff --git a/engine/tools/build.py b/engine/tools/build.py
+index 38a5967..10cdb2e 100644
+--- a/engine/tools/build.py
++++ b/engine/tools/build.py
+@@ -72,9 +72,19 @@ skip = set((meta.get('music') or {}).get('exclude', []))   # e.g. a title-card l
+ audio = {f.stem: base64.b64encode(f.read_bytes()).decode() for f in (sorted(AUDIO_DIR.glob('*.ogg')) if AUDIO_DIR.exists() else []) if f.stem not in skip}
+ audio_js = 'window.__AUDIO={' + ','.join(f'"{k}":"{v}"' for k, v in audio.items()) + '};' if audio else ''
+ # deck/audio/sfx.json: ambience beds + one-shot pools + fixed cues (see engine/src/audio/ambience.js)
++# deck/narration/index.json + *.mp3 (tools/tts-narr.mjs): spoken narration per 'scene:beat' → window.__NARR
++NARR_DIR = DECK / 'narration'
++if (NARR_DIR / 'index.json').exists():
++    _ni = json.loads((NARR_DIR / 'index.json').read_text(encoding='utf-8'))
++    _nar = {k: {'d': c.get('delay', 0), 's': c.get('speech', 0), 'a': base64.b64encode((NARR_DIR / c['file']).read_bytes()).decode()} for k, c in _ni['clips'].items() if (NARR_DIR / c['file']).exists()}
++    audio_js += 'window.__NARR=' + json.dumps(_nar) + ';'
+ if (AUDIO_DIR / 'sfx.json').exists(): audio_js += 'window.__SFX=' + json.dumps(json.loads((AUDIO_DIR / 'sfx.json').read_text(encoding='utf-8')), ensure_ascii=False) + ';'
+ 
+ 
++# deck/video/intro.mp4 → window.__VIDEO (base64); engine/src/engine/video.js turns it into a blob player
++vid = DECK / 'video' / 'intro.mp4'
++if vid.exists(): audio_js += 'window.__VIDEO="' + base64.b64encode(vid.read_bytes()).decode() + '";'
++
+ (DECK / 'build').mkdir(exist_ok=True)
+ out_js = DECK / 'build' / '_bundle.js'
+ local = ROOT / 'tools' / 'bin' / 'esbuild'
+@@ -273,6 +283,14 @@ body.touch .sound-pill{min-height:44px}
+ @media (prefers-reduced-motion:reduce){.rotate .dev,.rotate .arc,.rotate .tip{animation:none}.rotate .dev{transform:rotate(-90deg)}}
+ @media (prefers-reduced-motion:reduce){.toc aside,.toc .bk{transition:none}}
+ @media (prefers-reduced-motion:reduce){.cue .ar{animation:none}}
++.vid{position:absolute;opacity:0;visibility:hidden;transition:opacity .5s,visibility .5s;z-index:12;background:#000;box-shadow:0 0 0 calc(5*var(--u)) #f6f0e2,0 calc(24*var(--u)) calc(70*var(--u)) rgba(0,0,0,.5)}
++#ui>.vid:not(.on){pointer-events:none}
++.vid.on{opacity:1;visibility:visible}
++.vid video{width:100%;height:100%;display:block;background:#000}
++.vid .go{all:unset;position:absolute;left:50%;top:50%;width:calc(128*var(--u));height:calc(128*var(--u));transform:translate(-50%,-50%);border-radius:50%;background:rgba(10,16,34,.78);box-shadow:0 0 0 calc(4*var(--u)) #ffd696,0 0 calc(40*var(--u)) rgba(0,0,0,.5);cursor:pointer;display:grid;place-items:center;transition:opacity .3s,background .2s}
++.vid .go:hover,.vid .go:focus-visible{background:#d98a1c}
++.vid .go svg{width:50%;height:50%;fill:#fff}
++.vid.playing .go{opacity:0;pointer-events:none}
+ """
+ html = f"""<!doctype html>
+ <html lang="{DECK_LANG}">
+diff --git a/engine/tools/shot.py b/engine/tools/shot.py
+index 69a932b..8258704 100644
+--- a/engine/tools/shot.py
++++ b/engine/tools/shot.py
+@@ -7,12 +7,12 @@ async def main():
+     tmp = pathlib.Path(tempfile.mkdtemp()); dst = tmp / 'deck.html'; shutil.copy(html, dst)
+     reqs, cons = [], []
+     async with async_playwright() as pw:
+-        b = await pw.chromium.launch(channel='chromium', headless=True, args=[('--use-angle=d3d11' if sys.platform == 'win32' else '--use-angle=metal'), '--ignore-gpu-blocklist', '--enable-webgl', '--mute-audio'])
++        b = await pw.chromium.launch(channel=__import__('os').environ.get('PW_CHANNEL','chromium'), headless=True, args=[('--use-angle=d3d11' if sys.platform == 'win32' else '--use-angle=metal'), '--ignore-gpu-blocklist', '--enable-webgl', '--mute-audio'])
+         pg = await b.new_page(viewport={'width': 1920, 'height': 1080})
+         pg.on('request', lambda r: reqs.append(r.url) if not r.url.startswith(('file:', 'data:', 'blob:', 'about:')) else None)
+         pg.on('console', lambda m: cons.append(m.type + ': ' + m.text[:400]) if m.type in ('error', 'warning') else None)
+         pg.on('pageerror', lambda e: cons.append('pageerror: ' + str(e)[:400]))
+-        await pg.goto(dst.as_uri() + '?headless&still')
++        await pg.goto(dst.as_uri() + '?headless&still' + __import__('os').environ.get('SHOT_QS', ''))
+         await pg.wait_for_function('window.ready === true || (window.__errors && window.__errors.length > 0)', timeout=60000)
+         for sp in specs:
+             parts = sp.split(':')
+@@ -22,6 +22,7 @@ async def main():
+                 ms = await pg.evaluate(f'__deck.test.perf("{parts[1]}", 20)'); print('perf', parts[1], round(ms, 2), 'ms'); continue
+             else:
+                 await pg.evaluate(f'__deck.test.seek("{parts[0]}", {int(parts[1])}, {float(parts[2])})'); name = f'{parts[0]}_b{parts[1]}_t{parts[2]}'
++            if parts[0] != 'T': await pg.wait_for_timeout(250); await pg.evaluate(f'__deck.test.seek("{parts[0]}", {int(parts[1])}, {float(parts[2])})')
+             await pg.screenshot(path=str(outdir / f'{name}.png'))
+         errs = await pg.evaluate('(window.__errors||[]).concat(window.__deck?window.__deck.gfx.errors:[])')
+         await b.close()
+diff --git a/engine/tools/verify.py b/engine/tools/verify.py
+index 6b1452f..8766dfa 100644
+--- a/engine/tools/verify.py
++++ b/engine/tools/verify.py
+@@ -14,7 +14,7 @@ async def main():
+     tmp = pathlib.Path(tempfile.mkdtemp()); dst = tmp / html.name; shutil.copy(html, dst)
+     R = {'requests': [], 'console': [], 'pageerrors': [], 'checks': {}, 'perf_ms': {}, 'captures': []}
+     async with async_playwright() as pw:
+-        b = await pw.chromium.launch(channel='chromium', headless=True, args=ARGS)
++        b = await pw.chromium.launch(channel=__import__('os').environ.get('PW_CHANNEL','chromium'), headless=True, args=ARGS)
+         ctx = await b.new_context(viewport={'width': 1920, 'height': 1080})
+         pg = await ctx.new_page()
+         pg.on('request', lambda r: R['requests'].append(r.url[:120]) if not r.url.startswith(('file:', 'data:', 'blob:', 'about:')) else None)
+diff --git a/test/lint.test.mjs b/test/lint.test.mjs
+index 3dcc298..b8692f4 100644
+--- a/test/lint.test.mjs
++++ b/test/lint.test.mjs
+@@ -19,7 +19,7 @@ test('phone (slide) beat: valid, not counted as a story beat', () => assert.deep
+ test('phone beat must be last and 8–14 s', () => { const s = withPhone(); s.beats[2].dur = 5; has(lintScene(s, facts), /phone beat must be 8–14/); const t = withPhone(); t.beats.unshift(t.beats.pop()); t.beats[1].delay = undefined; has(lintScene(t, facts), /must be last/); });
+ test('slide needs 2–4 short points', () => { const s = withPhone(); s.slide.points = ['只有一點']; has(lintScene(s, facts), /2–4 points/); const t = withPhone(); t.slide.points[0] = '這是一個非常非常非常非常非常非常非常長的重點句子喔'; has(lintScene(t, facts), /> 22 字/); });
+ test('hero beat 9–14 s', () => { const s = ok(); s.beats[1].dur = 8; has(lintScene(s, facts), /hero/); });
+-test('normal beats 4–7 s', () => { const s = ok(); s.beats[0].dur = 8; has(lintScene(s, facts), /4–7/); });
++test('normal beats 4–10 s (narrated)', () => { const s = ok(); s.beats[0].dur = 11; has(lintScene(s, facts), /4–10/); });
+ test('first beat waits 1–3 s', () => { const s = ok(); s.beats[0].delay = 0; has(lintScene(s, facts), /delay/); });
+ test('per-beat arrays match beats', () => { const s = ok(); s.captions = ['a']; has(lintScene(s, facts), /captions/); });
+ test('headline ≤ 12 units', () => { const s = ok(); s.headlines[0] = '一二三四五六七八九十十一十二'; has(lintScene(s, facts), /headline/); });
+diff --git a/tools/audio-check.py b/tools/audio-check.py
+index 2843b41..27a1be1 100644
+--- a/tools/audio-check.py
++++ b/tools/audio-check.py
+@@ -20,7 +20,7 @@ LIVE = {}
+ async def live():
+     tmp = pathlib.Path(tempfile.mkdtemp()); dst = tmp / 'deck.html'; shutil.copy(HTML, dst)
+     async with async_playwright() as pw:
+-        b = await pw.chromium.launch(channel='chromium', headless=True, args=['--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'])
++        b = await pw.chromium.launch(channel=__import__('os').environ.get('PW_CHANNEL','chromium'), headless=True, args=['--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'])
+         pg = await b.new_page(viewport={'width': 1280, 'height': 720})
+         await pg.goto(dst.as_uri() + '?quick'); await pg.wait_for_function('window.__deck && __deck.cur >= 0', timeout=180000)
+         await pg.wait_for_function('__deck.audio._.E && __deck.audio._.ctx.state === "running"', timeout=30000)
+@@ -38,6 +38,8 @@ async def live():
+                 await pg.wait_for_timeout(int(min(d, 5) * 1000) + 500)
+             marks.append((s['id'], a, await now()))
+             print(f'  played {s["id"]}', file=sys.stderr)
++        # stop recording before the cue checks, so they cannot leak into the last scene's window
++        await pg.evaluate("new Promise(r => { __rec.onstop = r; __rec.stop(); })")
+         # cues: reach every 'scene:beat' cue / stinger the way a presenter does, WITH background warm-up muting on
+         # (audio.quiet = true), and check the engine actually played the file
+         cueList = await pg.evaluate("[...Object.entries(((window.__SFX || {}).cues) || {}), ...Object.entries(((window.__DECK || {}).music || {}).stingers || {}).map(([k, v]) => [v, k])]")
+@@ -51,13 +53,13 @@ async def live():
+             await pg.evaluate('__played.length = 0; __deck.audio.quiet = true'); await pg.evaluate('__deck.advance()'); await pg.wait_for_timeout(400)
+             cues.append({'at': at, 'key': key, 'played': key in await pg.evaluate('__played')})
+             await pg.evaluate('__deck.audio.quiet = false')
+-        await pg.evaluate("new Promise(r => { __rec.onstop = r; __rec.stop(); })")
+         b64 = await pg.evaluate("(async () => { const b = new Blob(__chunks); const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); })()")
+         err = await pg.evaluate('__deck.audio.stats().error')
+         await b.close()
+     LIVE['cues'] = cues
+     web, wav = tmp / 'mix.webm', tmp / 'mix.wav'; web.write_bytes(base64.b64decode(b64))
+     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(web), '-ar', '48000', '-ac', '2', str(wav)], capture_output=True)
++    print('  mix', r128(wav)[0], 'LUFS; marks end', round(marks[-1][2], 1), 's; recorded', round(wav.stat().st_size / 192000, 1), 's', file=sys.stderr)
+     scenes = []
+     for sid, a, z in marks:
+         _, _, S = r128(wav, a, z - a)
+diff --git a/tools/deck-time.py b/tools/deck-time.py
+new file mode 100644
+index 0000000..dceb71a
+--- /dev/null
++++ b/tools/deck-time.py
+@@ -0,0 +1,18 @@
++"""實測自動播放總長（含內嵌影片，等於簡報真正長度；需要等整部播完）。python -X utf8 -I tools/deck-time.py docs/index.html [上限秒數=900]"""
++import asyncio, os, pathlib, shutil, sys, tempfile, time
++from playwright.async_api import async_playwright
++async def main():
++    dst = pathlib.Path(tempfile.mkdtemp()) / 'deck.html'; shutil.copy(sys.argv[1], dst); err = []; cap = float(sys.argv[2]) if len(sys.argv) > 2 else 900
++    async with async_playwright() as pw:
++        b = await pw.chromium.launch(channel=os.environ.get('PW_CHANNEL', 'chromium'), headless=False, args=['--mute-audio', '--autoplay-policy=no-user-gesture-required'])
++        pg = await b.new_page(viewport={'width': 1280, 'height': 720}); pg.on('pageerror', lambda e: err.append(str(e)[:200]))
++        await pg.goto(dst.as_uri() + '?quick'); await pg.wait_for_function('window.ready === true', timeout=60000)
++        S = await pg.evaluate('__deck.scenes.map((s) => ({ id: s.id, b: s.beats.map((x) => (x.delay || 0) + x.dur) }))'); end = (len(S) - 1, len(S[-1]['b']) - 1)
++        await pg.evaluate("location.hash = '#" + S[0]['id'] + "-1'"); await pg.wait_for_timeout(300); await pg.evaluate('__deck.setAuto(true)'); t0 = tb = time.time(); last = None
++        while time.time() - t0 < cap:
++            i = await pg.evaluate('__deck.info()'); k = (i['index'], i['beat'])
++            if k != last: last = k; tb = time.time(); print(f"{tb - t0:6.1f}s  {S[k[0]]['id']}:{k[1]}", flush=True)
++            if k == end and time.time() - tb > S[-1]['b'][-1]: break
++            await asyncio.sleep(0.2)
++        s = round(time.time() - t0); print(f'總長 {s // 60} 分 {s % 60} 秒', '' if last == end else '（未播完）', err); await b.close(); sys.exit(bool(err) or last != end)
++asyncio.run(main())
+diff --git a/tools/e2e-slides.py b/tools/e2e-slides.py
+index fb12f90..e997104 100644
+--- a/tools/e2e-slides.py
++++ b/tools/e2e-slides.py
+@@ -22,7 +22,7 @@ def is_page(px): return all(abs(a - b) < 26 for a, b in zip(px, (251, 249, 244))
+ 
+ async def main():
+     async with async_playwright() as pw:
+-        b = await pw.chromium.launch(channel='chromium', headless=False, args=['--ignore-gpu-blocklist', '--mute-audio', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'])
++        b = await pw.chromium.launch(channel=__import__('os').environ.get('PW_CHANNEL','chromium'), headless=False, args=['--ignore-gpu-blocklist', '--mute-audio', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'])
+         pg = await b.new_page(viewport={'width': 1600, 'height': 900})
+         await pg.goto(HTML + '?quick'); await pg.wait_for_function('window.__deck && __deck.cur >= 0', timeout=120000); await pg.wait_for_timeout(1500)
+         await pg.evaluate("__deck.gfx.r.getContext().getContextAttributes()")  # warm
+@@ -82,7 +82,7 @@ async def main():
+         await pg.keyboard.press('ArrowLeft'); await pg.wait_for_timeout(3500)
+         got = await info(); check('← from the next scene lands on the slide', got[:2] == [i, pb] and is_page(await page_pixel(pg)), str(got))
+         # 4b. S pressed while a transition into a scene is playing lands on that scene's slide
+-        i, pb = slides[5]
++        i, pb = slides[min(5, len(slides) - 1)]
+         await pg.evaluate(f"__deck.jump({i - 1}, __deck.scenes[{i - 1}].beats.length - 1)"); await pg.wait_for_timeout(2500)
+         await pg.keyboard.press('ArrowRight'); await pg.wait_for_timeout(150)
+         mid = (await info())[2]
+diff --git a/tools/lint-deck.mjs b/tools/lint-deck.mjs
+index 1195e94..8e5b52f 100644
+--- a/tools/lint-deck.mjs
++++ b/tools/lint-deck.mjs
+@@ -29,7 +29,7 @@ export function lintScene(s, facts) {
+   B.forEach((b, i) => {
+     if (b.phone) { if (b.dur < 8 || b.dur > 14) E.push(`${id}: phone beat must be 8–14 s (is ${b.dur})`); }
+     else if (i === s.heroBeat) { if (b.dur < 9 || b.dur > 14) E.push(`${id}: hero beat ${i} must be 9–14 s (is ${b.dur})`); }
+-    else if (b.dur < 4 || b.dur > 7) E.push(`${id}: beat ${i} must be 4–7 s (is ${b.dur})`);
++    else if (b.dur < 4 || b.dur > 10) E.push(`${id}: beat ${i} must be 4–10 s (narrated) (is ${b.dur})`);
+   });
+   if (n && !((B[0].delay ?? 0) >= 1 && (B[0].delay ?? 0) <= 3)) E.push(`${id}: first beat delay must be 1–3 s`);
+   for (const k of ['headlines', 'captions', 'notes', 'sources', 'illustration']) if (!Array.isArray(s[k]) || s[k].length !== n) E.push(`${id}: ${k} must have one entry per beat`);
+diff --git a/tools/pdf-small.py b/tools/pdf-small.py
+new file mode 100644
+index 0000000..c12fd9e
+--- /dev/null
++++ b/tools/pdf-small.py
+@@ -0,0 +1,22 @@
++"""把 PDF 內的整頁圖重新壓縮到指定大小內（書籤與搜尋文字保留）。python -X utf8 -I tools/pdf-small.py in.pdf out.pdf [上限位元組]"""
++import io, sys, os, pymupdf
++from PIL import Image
++src, dst, cap = sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 980_000
++D = pymupdf.open(src); X = [p.get_images()[0][0] for p in D]; I = [Image.open(io.BytesIO(D.extract_image(x)['image'])).convert('RGB') for x in X]
++def enc(w, q):
++    out = []
++    for im in I: b = io.BytesIO(); im.resize((w, w * 9 // 16), Image.LANCZOS).save(b, 'JPEG', quality=q, optimize=True, progressive=True, subsampling=2); out.append(b.getvalue())
++    return out
++room = cap - 40_000; best = None
++for w in (1920, 1600, 1440, 1280):                       # 取品質仍 ≥ 55 的最大尺寸
++    lo, hi = 30, 90
++    while lo < hi:
++        m = (lo + hi + 1) // 2
++        if sum(map(len, enc(w, m))) <= room: lo = m
++        else: hi = m - 1
++    print(w, 'q', lo); best = (w, lo)
++    if lo >= 55: break
++for x, b in zip(X, enc(*best)):                          # 直接換掉影像資料流（replace_image 會多留一份）
++    D.update_stream(x, b, compress=False)
++    for k, v in (('Filter', '/DCTDecode'), ('DecodeParms', 'null'), ('Width', str(best[0])), ('Height', str(best[0] * 9 // 16)), ('ColorSpace', '/DeviceRGB'), ('BitsPerComponent', '8')): D.xref_set_key(x, k, v)
++D.save(dst, garbage=4, deflate=True, use_objstms=1); n = os.path.getsize(dst); D = pymupdf.open(dst); print(best, n, 'bytes', len(D), 'pages', len(D.get_toc()), 'bookmarks'); assert n <= cap, '壓不到指定大小'
+diff --git a/tools/pdf.py b/tools/pdf.py
+new file mode 100644
+index 0000000..0e93115
+--- /dev/null
++++ b/tools/pdf.py
+@@ -0,0 +1,46 @@
++"""把簡報輸出成 PDF：片名頁＋每拍完成畫面＋影片重點畫面頁，含書籤與可搜尋文字。
++python -X utf8 -I tools/pdf.py docs/index.html <輸出.pdf>   （畫面暫存 verify-out/pdf/）"""
++import asyncio, io, json, os, pathlib, shutil, subprocess, sys, tempfile
++import pymupdf
++from PIL import Image, ImageDraw, ImageFont
++from playwright.async_api import async_playwright
++R = pathlib.Path(__file__).resolve().parent.parent; O = R / 'verify-out/pdf'; O.mkdir(parents=True, exist_ok=True)
++S = json.loads(subprocess.run(['node', '--input-type=module', '-e', f"import {{SCRIPT}} from '{(R / 'deck/script.js').as_uri()}'; console.log(JSON.stringify(SCRIPT))"], capture_output=True, encoding='utf-8', check=True).stdout)
++_sj = R / 'deck/video/stills.json'     # 選用：[[秒數, "說明"], …] 最多 6 張，產生「影片重點畫面」頁
++STILLS = json.loads(_sj.read_text(encoding='utf-8'))[:6] if _sj.exists() else []
++META = json.loads((R / 'deck/deck.json').read_text(encoding='utf-8')); CARD = META['card']; NAME = META.get('title') or CARD['title']
++FONT = next((f for f in (os.environ.get('PDF_FONT', ''), 'C:/Windows/Fonts/msjhbd.ttc', '/System/Library/Fonts/PingFang.ttc', '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc') if f and os.path.exists(f)), None)
++async def shots(html):
++    dst = pathlib.Path(tempfile.mkdtemp()) / 'deck.html'; shutil.copy(html, dst); P = []
++    async with async_playwright() as pw:
++        b = await pw.chromium.launch(channel=os.environ.get('PW_CHANNEL', 'chromium'), headless=True, args=['--ignore-gpu-blocklist', '--mute-audio'])
++        pg = await b.new_page(viewport={'width': 1920, 'height': 1080})
++        await pg.goto(dst.as_uri() + '?quick&title'); await pg.wait_for_timeout(6000); await pg.evaluate("document.querySelectorAll('body *').forEach(e => { if (e.children.length === 0 && ['點擊開始', 'Click to start'].includes(e.textContent.trim())) e.parentElement.style.visibility = 'hidden'; })"); await pg.screenshot(path=str(O / 'title.png')); P.append((O / 'title.png', CARD['title'] + '　' + CARD.get('sub', ''), '片名'))
++        await pg.goto(dst.as_uri() + '?headless&still'); await pg.wait_for_function('window.ready === true', timeout=60000)
++        for s in S:
++            for i, bt in enumerate(s['beats']):
++                if s.get('finale') and i < len(s['beats']) - 1: continue     # 終章只留最後的完整畫面
++                t = bt['dur'] - 2.15 if bt.get('phone') else bt.get('delay', 0) + bt['dur']; seek = f'__deck.test.seek("{s["id"]}", {i}, {t})'
++                await pg.evaluate(seek); await pg.wait_for_timeout(300); await pg.evaluate(seek); f = O / f'{s["id"]}_{i}.png'; await pg.screenshot(path=str(f))
++                sl = s.get('slide') if bt.get('phone') else None
++                P.append((f, ' '.join(filter(None, [s['title'], s['headlines'][i], sl and sl['title'], *(sl['points'] if sl else []), s['captions'][i]])), s['title'] if i == 0 or s.get('finale') else None))
++                if bt.get('video') and STILLS: P.append((stills(), '影片重點畫面 ' + ' '.join(c for _, c in STILLS), None))
++        await b.close()
++    return P
++def stills():
++    W = Image.new('RGB', (1920, 1080), '#0b1420'); d = ImageDraw.Draw(W); F = lambda n: ImageFont.truetype(FONT, n)
++    d.text((110, 62), '影片重點畫面', font=F(50), fill='#fbf3e2'); d.text((1810, 88), 'PDF 無法播放影片，完整影片請看 HTML 簡報', font=F(24), fill='#b9b3a6', anchor='rm')
++    for i, (t, c) in enumerate(STILLS):
++        p = O / f'v{t}.png'; subprocess.run([os.environ.get('FFMPEG', 'ffmpeg'), '-y', '-v', 'error', '-ss', str(t), '-i', str(R / 'deck/video/intro.mp4'), '-frames:v', '1', str(p)], check=True)
++        x, y = 110 + i % 3 * 580, 180 + i // 3 * 430; W.paste(Image.open(p).convert('RGB').resize((540, 304), Image.LANCZOS), (x, y)); d.text((x, y + 320), f'{i + 1}　{c}', font=F(27), fill='#ffd696')
++    f = O / 'stills.png'; W.save(f); return f
++P = asyncio.run(shots(sys.argv[1])); D = pymupdf.open(); toc = []
++for n, (f, txt, mark) in enumerate(P, 1):
++    pg = D.new_page(width=960, height=540); m = io.BytesIO(); Image.open(f).convert('RGB').save(m, 'JPEG', quality=92, subsampling=0); pg.insert_image(pg.rect, stream=m.getvalue())
++    pg.insert_textbox(pymupdf.Rect(20, 480, 940, 538), txt, fontname='china-t', fontsize=8, render_mode=3)     # 隱形文字層，供搜尋
++    if mark: toc.append([1, mark, n])
++D.set_toc(toc); D.set_metadata({'title': NAME}); D.save(sys.argv[2], garbage=4, deflate=True); print(len(P), 'pages', round(os.path.getsize(sys.argv[2]) / 1e6, 1), 'MB')
++# 從成品 PDF 重新讀出做總覽，供檢查
++D = pymupdf.open(sys.argv[2]); c = 4; W = Image.new('RGB', (c * 480, -(-len(D) // c) * 270))
++for i, p in enumerate(D): x = p.get_pixmap(dpi=72); W.paste(Image.frombytes('RGB', (x.width, x.height), x.samples).resize((480, 270)), (i % c * 480, i // c * 270))
++W.save(O / 'sheet.jpg', quality=90); print('總覽：', O / 'sheet.jpg')
+diff --git a/tools/perf.py b/tools/perf.py
+index 7dbc229..0133706 100644
+--- a/tools/perf.py
++++ b/tools/perf.py
+@@ -29,7 +29,7 @@ def stats(ds):
+ async def main():
+     async with async_playwright() as pw:
+         headless = False
+-        b = await pw.chromium.launch(channel='chromium', headless=headless, args=['--ignore-gpu-blocklist', '--mute-audio', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'] + (['--use-angle=d3d11', '--force_low_power_gpu'] if A.profile == 'igpu' else []))
++        b = await pw.chromium.launch(channel=__import__('os').environ.get('PW_CHANNEL','chromium'), headless=headless, args=['--ignore-gpu-blocklist', '--mute-audio', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'] + (['--use-angle=d3d11', '--force_low_power_gpu'] if A.profile == 'igpu' else []))
+         pg = await b.new_page(viewport={'width': A.w, 'height': A.h})
+         if A.profile == 'cpu4': cdp = await pg.context.new_cdp_session(pg); await cdp.send('Emulation.setCPUThrottlingRate', {'rate': 4})
+         await pg.add_init_script(PROBE)
+diff --git a/tools/shots.sh b/tools/shots.sh
+new file mode 100644
+index 0000000..3332390
+--- /dev/null
++++ b/tools/shots.sh
+@@ -0,0 +1,18 @@
++#!/bin/sh
++# 平行截圖並拼成總覽：sh tools/shots.sh <outdir> <scene:beat:t> ...
++out=$1; shift; mkdir -p "$out"; rm -f "$out"/*.png "$out"/*.log
++n=0; a=""; b=""; for s in "$@"; do if [ $((n % 2)) -eq 0 ]; then a="$a $s"; else b="$b $s"; fi; n=$((n + 1)); done
++python -X utf8 -I engine/tools/shot.py docs/index.html "$out" $a > "$out/a.log" 2>&1 &
++[ -n "$b" ] && python -X utf8 -I engine/tools/shot.py docs/index.html "$out" $b > "$out/b.log" 2>&1 &
++wait; cat "$out"/*.log | grep -v '^{\|^}\|\[\]' | head -30
++python -X utf8 -I - "$out" "$@" <<'E'
++import sys,pathlib
++from PIL import Image
++o=pathlib.Path(sys.argv[1]);n=sys.argv[2:];c=3;w,h=660,371
++W=Image.new('RGB',(c*w,-(-len(n)//c)*h))
++for i,s in enumerate(n):
++    p=s.split(':');f=o/(f'T_{p[1]}_{p[2]}.png' if p[0]=='T' else f'{p[0]}_b{p[1]}_t{float(p[2])}.png' )
++    if not f.exists(): f=o/f'{p[0]}_b{p[1]}_t{p[2]}.png'
++    if f.exists(): W.paste(Image.open(f).convert('RGB').resize((w,h)),((i%c)*w,(i//c)*h))
++W.save(o/'sheet.jpg',quality=88)
++E
+diff --git a/tools/tts-narr.mjs b/tools/tts-narr.mjs
+new file mode 100644
+index 0000000..a82a347
+--- /dev/null
++++ b/tools/tts-narr.mjs
+@@ -0,0 +1,60 @@
++// 旁白：把 deck/script.js 每一拍的 captions 用 Edge TTS（zh-TW-HsiaoChenNeural 曉臻，台灣女聲）合成，
++// 輸出 deck/narration/<scene>_<beat>.mp3 與 deck/narration/index.json（每段實際音長，供調整拍長與建置嵌入）。
++// 已合成且文字未變的段落會沿用快取。用法：node tools/tts-narr.mjs（先 npm i -D msedge-tts；需 ffmpeg）
++// 注意：旁白文字會送到 Microsoft 的線上語音服務，非公開資料不可使用。環境變數 TTS_VOICE／TTS_RATE／FFMPEG 可覆寫。
++import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
++import fs from 'node:fs';
++import path from 'node:path';
++import { spawnSync } from 'node:child_process';
++const ff = (args) => spawnSync(process.env.FFMPEG || 'ffmpeg', args, { encoding: 'utf8' }).stderr || '';
++import { SCRIPT } from '../deck/script.js';
++
++const VOICE = process.env.TTS_VOICE || 'zh-TW-HsiaoChenNeural', RATE = process.env.TTS_RATE || '+6%', PITCH = '+0Hz';
++const OUT = path.resolve('deck/narration');
++fs.mkdirSync(OUT, { recursive: true });
++
++function duration(file) {
++  const err = ff(['-hide_banner', '-i', file]);
++  const m = err.match(/Duration: (\d+):(\d+):([\d.]+)/);
++  return +m[1] * 3600 + +m[2] * 60 + +m[3];
++}
++// Edge TTS 句尾約 0.6–0.8 秒靜音：找最後一段發聲結束點，拍長以實際說話長度計算
++function speechEnd(file, dur) {
++  const err = ff(['-hide_banner', '-i', file, '-af', 'silencedetect=n=-45dB:d=0.15', '-f', 'null', '-']);
++  const starts = [...(err || '').matchAll(/silence_start: ([\d.]+)/g)].map((m) => +m[1]);
++  const last = starts[starts.length - 1];
++  return last && last > dur - 1.5 ? last : dur;
++}
++async function synth(text, file) {
++  for (let attempt = 1; ; attempt++) {
++    const tmp = file + '.d'; fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
++    const tts = new MsEdgeTTS();
++    try {
++      await tts.setMetadata(VOICE, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
++      const res = await tts.toFile(tmp, text, { rate: RATE, pitch: PITCH });
++      tts.close(); fs.renameSync(res.audioFilePath, file); fs.rmSync(tmp, { recursive: true, force: true });
++      return;
++    } catch (err) {
++      try { tts.close(); } catch { /* ignore */ }
++      fs.rmSync(tmp, { recursive: true, force: true });
++      if (attempt >= 6) throw err;
++      await new Promise((r) => setTimeout(r, 5000 * attempt));
++    }
++  }
++}
++
++const idxFile = path.join(OUT, 'index.json');
++const old = fs.existsSync(idxFile) ? JSON.parse(fs.readFileSync(idxFile, 'utf8')) : { clips: {} };
++const index = { voice: VOICE, rate: RATE, clips: {} };
++for (const s of SCRIPT) {
++  for (let i = 0; i < s.captions.length; i++) {
++    const text = (s.captions[i] || '').trim(); if (!text || (s.narr && s.narr[i] === false)) continue;
++    const key = `${s.id}:${i}`, file = path.join(OUT, `${s.id}_${i}.mp3`), stamp = `${VOICE}|${RATE}|${PITCH}|${text}`;
++    const prev = old.clips[key];
++    if (!(prev && prev.stamp === stamp && fs.existsSync(file))) { await synth(text, file); await new Promise((r) => setTimeout(r, 800)); }
++    const dur = duration(file), speech = speechEnd(file, dur);
++    index.clips[key] = { file: path.basename(file), dur: +dur.toFixed(2), speech: +speech.toFixed(2), delay: (s.beats[i] && s.beats[i].delay) || 0, stamp, text };
++    console.log(key.padEnd(12), speech.toFixed(2).padStart(6), 's', text);
++  }
++}
++fs.writeFileSync(idxFile, JSON.stringify(index, null, 1));
+diff --git a/tools/video-check.py b/tools/video-check.py
+new file mode 100644
+index 0000000..84fda3e
+--- /dev/null
++++ b/tools/video-check.py
+@@ -0,0 +1,34 @@
++"""介紹影片播放器檢查：手動播放、空白鍵、跳下一拍即停並倒回、自動播放會播完再前進。python -I tools/video-check.py docs/index.html [shot.png]"""
++import asyncio, sys, pathlib, shutil, tempfile, os
++from playwright.async_api import async_playwright
++V = "document.querySelector('.vid video')"
++async def main():
++    dst = pathlib.Path(tempfile.mkdtemp()) / 'deck.html'; shutil.copy(sys.argv[1], dst)
++    bad, reqs = [], []
++    def ok(n, c, x=''): print('ok  ' if c else 'FAIL', n, x); (None if c else bad.append(n))
++    async with async_playwright() as pw:
++        b = await pw.chromium.launch(channel=os.environ.get('PW_CHANNEL', 'chrome'), headless=False, args=['--mute-audio', '--window-size=1400,900', '--autoplay-policy=no-user-gesture-required'])
++        pg = await b.new_page(viewport={'width': 1366, 'height': 768})
++        pg.on('request', lambda r: reqs.append(r.url) if not r.url.startswith(('file:', 'data:', 'blob:', 'about:')) else None)
++        pg.on('pageerror', lambda e: bad.append('pageerror ' + str(e)[:200]))
++        await pg.goto(dst.as_uri() + '?quick'); await pg.wait_for_function('window.ready === true', timeout=60000)
++        i0, b0, sid = await pg.evaluate("(() => { const S = __deck.scenes; for (let i = 0; i < S.length; i++) { const b = S[i].beats.findIndex((x) => x.video); if (b >= 0) return [i, b, S[i].id]; } return [-1, -1, '']; })()")
++        assert i0 >= 0, '沒有任何一拍標記 video: true'
++        await pg.evaluate(f"location.hash='#{sid}-{b0 + 1}'")
++        info = lambda: pg.evaluate('__deck.info()'); st = lambda: pg.evaluate(f'({{p:{V}.paused,t:{V}.currentTime,d:{V}.duration,w:{V}.videoWidth,on:document.querySelector(".vid").classList.contains("on")}})')
++        await pg.wait_for_function('document.querySelector(".vid").classList.contains("on")', timeout=20000); await pg.wait_for_timeout(700)
++        s = await st(); ok('播放器出現、未自行播放', s['on'] and s['p'], s); ok('影片可讀取', s['d'] > 0 and s['w'] > 0)
++        if len(sys.argv) > 2: await pg.screenshot(path=sys.argv[2])
++        await pg.click('.vid .go'); await pg.wait_for_timeout(2500); s = await st(); ok('點擊播放', not s['p'] and s['t'] > 1, s)
++        if len(sys.argv) > 2: await pg.screenshot(path=sys.argv[2].replace('.png', '_play.png'))
++        await pg.keyboard.press(' '); await pg.wait_for_timeout(300); s = await st(); ok('空白鍵暫停', s['p'], s); i = await info(); ok('空白鍵不會跳頁', i['beat'] == b0, i)
++        await pg.keyboard.press(' '); await pg.wait_for_timeout(500); ok('空白鍵續播', not (await st())['p'])
++        await pg.evaluate('document.activeElement.blur()'); await pg.keyboard.press('ArrowRight'); await pg.wait_for_timeout(1200); s = await st(); i = await info(); ok('→ 前進並停止、倒回', i['beat'] == b0 + 1 and s['p'] and s['t'] == 0 and not s['on'], (i, s))
++        await pg.keyboard.press('ArrowLeft'); await pg.wait_for_timeout(300)
++        await pg.evaluate(f"location.hash='#{sid}-{b0 + 1}'"); await pg.evaluate('__deck.setAuto(true)')
++        await pg.wait_for_function(f'!{V}.paused', timeout=25000); ok('自動播放會播影片', True)
++        await pg.wait_for_timeout(12000); i = await info(); ok('影片播放中不會自動換拍', i['beat'] == b0, i)
++        await pg.evaluate(f'{V}.currentTime = {V}.duration - 1.5'); await pg.wait_for_timeout(4000); i = await info(); ok('播完自動前進', i['beat'] > b0 or i['index'] > i0, i)
++        ok('零外部連線', not reqs, reqs[:3]); await b.close()
++    print('FAILED' if bad else 'video ok', bad); sys.exit(bool(bad))
++asyncio.run(main())
