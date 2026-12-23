@@ -19,6 +19,7 @@
 - Obsidian 及 CLI：官方版本與 CLI help 實測；未安裝才用經核實的官方套件或安裝程式，必要時使用者操作 Settings > General 啟用 CLI。Windows 查登錄、LOCALAPPDATA、ProgramFiles、PATH；macOS /Applications；Linux PATH/套件。不可繞過 UAC、機關政策、sandbox。
 - Python：依腳本支援版本檢查；Pandoc（docx）、pandas + openpyxl（xlsx）、PyMuPDF（pdf）、PaddlePaddle + PaddleOCR（技能安裝／更新時檢查最新相容繁中模型，預設 PP-OCRv6/chinese_cht；依 ocr-routing.md 驗證模型與快取）、Selenium + webdriver-manager（PCode），另檢查 tabulate（pandas to_markdown 如需）。`pytesseract` 僅在選用其 Python API 的腳本時需要。MinerU 是複雜版面／表格的選用工具，獨立安裝於 uv tool 環境並把模型保留在使用者模型快取；不複製執行檔、套件或模型到技能資料夾。以已核准環境/venv 安裝缺項，使用實際 interpreter 檢查 import，勿無條件 pip upgrade。`/資料處理` 的 OCR 引擎和本機檢查依 ocr-routing.md；技能安裝／更新時檢查並驗證 PP-OCRv6 繁中模型；批次確含掃描件且缺少所需引擎或模型時，按需自動安裝並驗證後接續處理；非掃描件不安裝 OCR 工具。Node/npm/npx 只在官方技能安裝方式或其他必要功能依賴時檢查；Windows Git Bash PATH 不等於未安裝，先找實際路徑。網路只在安裝、更新、法規查詢等需要時測試。Pandoc 找不到先查實際位置；瀏覽器 driver 需相容且經授權下載。
 - 安裝官方 obsidian-cli、obsidian-markdown；Bases/Canvas 保留支援但使用時才安裝 obsidian-bases、json-canvas；defuddle、knap、headless 等按需，查官方當前 README 及宿主支援。記錄來源 SHA，不盲跑腳本。官方 CLI 不是 MCP；舊 mcpvault 只作選配，無需強制 npm 全域安裝或修改三份 Claude 設定。
+- NOCA 為選用項目。由 [audit-noca-setup](../../audit-noca-setup/SKILL.md) 負責唯讀盤點及已授權的增量安裝。若只同步第二大腦主資料夾，先從本倉庫同一可信 commit 同步 `skills/audit-noca-setup/` 全目錄；不在 Vault 內安裝。安裝需確認宿主/WSL、Docker、控制器、官方 Skill、版本及隔離測試；拒絕、失敗或不適用皆獨立記錄，不重建或阻斷原系統。實際 NOCA 版本與啟用狀態保存在機關核准的本機非同步位置，不寫入公開 GitHub。
 ## 4. 初始檔案與模板
 在 Templates/ 建立下列三個模板（僅缺少才建立）。若 Templater 已啟用且獲准，沿用原語法；未啟用則不得讓未渲染的 <% ... %> 進入正式筆記：由 Agent 按日期及欄位填入實值，或經使用者同意設定 Templater。不得強制安裝第三方插件。
 

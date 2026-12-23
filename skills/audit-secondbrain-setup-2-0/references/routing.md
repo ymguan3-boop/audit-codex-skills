@@ -6,7 +6,8 @@
 | 法規名稱、PCode、官方網址 | Vault/get_pcode.py |
 | 標案、決標公告、廠商歷史 | pccsearch |
 | 投標廠商名單批次查詢 | ezbid-bidders |
-| 機關端工程資料匯出 | pcic-export（授權登入） |
+| 機關端工程資料匯出 | pcic-export（固定條件 Playwright、人工登入）；自訂條件或頁面變動才按需委派已驗收的 audit-noca-setup |
+| NOCA 安裝、更新、檢查、修復、隔離驗收 | audit-noca-setup（選配；不取代核心工具） |
 | 司法裁判 | fjudsearch |
 | 不動產實價 | lvrlandmoigov |
 | 地方情資及風險 | gov-intelligence |

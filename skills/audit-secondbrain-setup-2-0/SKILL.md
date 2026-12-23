@@ -4,7 +4,7 @@ description: 審計第二大腦 2.0（Codex）— 預設知識管理入口，安
 ---
 
 # 審計第二大腦 2.0 — Codex
-規格修訂 2.6（2026-12-03）。保留原有審計功能，僅替換過時 MCP 安裝及重複指令；官方 Skills 是操作指引，不是 MCP Server。
+規格修訂 2.7（2026-12-23）。保留原有審計功能，僅替換過時 MCP 安裝及重複指令；官方 Skills 是操作指引，不是 MCP Server。
 官方：https://github.com/obsidianmd/obsidian-skills | CLI：https://help.obsidian.md/cli
 本技能為唯一第二大腦入口；舊版已從目前分支刪除。既有本機舊版先備份，驗收成功後移出技能搜尋範圍；失敗回復本機備份。不重新安裝或刪除原 Vault。掃描件轉 Markdown 依 `references/ocr-routing.md` 分流：一般掃描文件採本機 PaddleOCR 最新相容繁中模型（PP-OCRv6），複雜版面或表格採本機 MinerU；技能安裝／更新時驗證並準備 PaddleOCR 模型。每批 OCR 前依資料量與硬體估算 worker 工數，說明資源取捨並等使用者決定。執行檔與模型不放入技能目錄；每批先在聊天列出 Tesseract／PaddleOCR／MinerU 可行方案、估計完成時間及品質證據，使用者選擇方案後才選工數並啟動。不可在無人工參考稿時捏造精確度百分比。
 
@@ -13,6 +13,7 @@ description: 審計第二大腦 2.0（Codex）— 預設知識管理入口，安
 ## 1. 分流（按需載入，禁止每次讀全套）
 - 「第二大腦／審計第二大腦（2.0）安裝」或設定 → install（辨識新建/遷移）；更新 → update；檢查 → check；修復 → repair；版本 → version。
 - install/update/repair：先唯讀盤點，再依差異讀 [建置與個人化](references/bootstrap.md)；只有需變更時執行，列出計畫、遵守授權。check/version 只讀，不啟動可能寫入狀態的操作、不安裝、不寫檔、不排程；版本遠端比較僅有網路且需要時進行。
+- NOCA 選配：安裝／更新／修復時唯讀確認現有 NOCA 並讀取 [audit-noca-setup](../audit-noca-setup/SKILL.md)。首次未啟用僅提出選項；使用者確認後才安排必要依賴安裝、官方 Skill 註冊、隔離測試。已啟用且健康者跳過重裝。check/version 不啟動服務、不改設定；日常不重複盤點。若選配技能未同步，從同一可信倉庫版本取完整資料夾，不重建 Vault。NOCA 不可用不阻斷核心驗收；與 PCode、OCR 等必要項目分列結果。
 - /資料處理、轉換、分類、搜尋、新增筆記、知識重整 → 只檢查 Vault/後端及當前任務依賴，讀 [審計業務規則](references/audit-workflow.md) 的相關小節；調查計畫、底稿、報告、通知、核復、決算及其他專業按 routing.md 委派。開工/收工沿用對應技能。日常不重做安裝或完整驗收。
 
 ## 2. 偵測、安裝與增量更新

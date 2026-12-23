@@ -38,3 +38,7 @@
 
 - 技能安裝／更新時確認 PaddleOCR 最新穩定相容版及 PP-OCRv6/chinese_cht 模型權重，下載至使用者快取並做繁中樣本驗證；日常處理沿用已驗證模型。
 - 每批 OCR 依資料量、頁數、版面、CPU、可用 RAM、GPU/VRAM 及單工峰值 RSS 動態估算 worker 數，先說明速度／資源取捨並等使用者決定；主程序集中寫 checkpoint，舊腳本不可直接多開。
+
+## 規格修訂 2.7（2026-12-23）
+
+- 新增選用 audit-noca-setup、官方 CLI/Skill 檢查及測試路由；原核心驗收、PCode、OCR、Vault、Playwright 及原排程保留。未實測 Windows NOCA 不可判定 PASS；選配不阻斷第二大腦。

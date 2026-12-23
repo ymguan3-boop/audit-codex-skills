@@ -6,7 +6,7 @@
 
 ## 目錄
 
-- `skills/`：Codex 個人技能，共 38 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
+- `skills/`：Codex 個人技能，共 39 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
 - `.github/`：GitHub 設定。
 
 ## 審計第二大腦 2.0（2026-11-30 新增）
@@ -24,6 +24,8 @@
 
 
 **2.0.1 功能完整化及精簡（2026-11-30）**：[新版 README](skills/audit-secondbrain-setup-2-0/README.md)｜[新舊功能逐項對照](skills/audit-secondbrain-setup-2-0/references/parity.md)。保留人員資料、標準目錄、三模板、CLAUDE.md 相容及 AGENTS.md、PCode、Web Clipper、每週重整、批次／單檔轉換、四層分類、去重清冊及意見索引；按需載入，不必讀舊版完整指南。既有環境及資料不重建。實機測試仍待執行，不能以靜態對照代替驗收。
+
+**2.7 NOCA 選配（2026-12-23）**：新增 [audit-noca-setup](skills/audit-noca-setup/SKILL.md)。第二大腦「更新」時偵測既有環境，缺項才依授權安裝、註冊官方 noca-cli Skill 並在隔離測試桌面驗收；未啟用可略過，失敗不影響核心技能。固定 PCIC 匯出仍使用原 Playwright，動態條件才按需委派已驗收 NOCA。Lite 不需額外 NOCA 模型 API；不代表 Windows 實機已通過或正式 PCIC 可使用。
 
 ### 安裝與升級
 
@@ -54,7 +56,8 @@
 |---|---|---|
 | `pccsearch` | 查詢政府電子採購網標案資料。 | `搜標案`、`查標案`、`pccsearch` |
 | `ezbid-bidders` | 從 ezbid.tw 抓取標案投標廠商列表。 | `抓投標廠商`、`ezbid-bidders` |
-| `pcic-export` | 從公共工程雲端服務網匯出宜蘭縣所屬機關標案 Excel。 | `匯出標案`、`pcic-export` |
+| `pcic-export` | 從公共工程雲端服務網匯出宜蘭縣所屬機關標案 Excel，保留人工登入及 Playwright；NOCA 動態查詢選配。 | `匯出標案`、`pcic-export` |
+| [audit-noca-setup](skills/audit-noca-setup/SKILL.md) | 選用 NOCA 環境盤點、官方 Skill 註冊、隔離驗收、PCIC 動態查詢備援。 | `NOCA 安裝`、`NOCA 檢查`、`NOCA 測試` |
 | `fjudsearch` | 查詢司法院裁判書系統判決。 | `查判決`、`fjudsearch` |
 | `lvrlandmoigov` | 查詢內政部不動產交易實價登錄資料。 | `實價登錄`、`查房價`、`lvrlandmoigov` |
 
@@ -168,3 +171,5 @@
 
 - `gemini-live-app-assistant` 已加入 [瀏覽器短效權杖及設定診斷](skills/gemini-live-app-assistant/references/live-connection-validation.md)，區分權杖申請成功、連線成功與真實語音成功。
 - `public/geolibre/yilan-short-trip-20260926` 是單次宜蘭分析成果，未被README或技能引用，不屬於技能安裝內容；已從目前分支移除其成果與專用產生／發布流程，歷史提交可回復。GeoLibre兩種技能保留。
+
+最後同步日期：2026-12-23（審計第二大腦 2.7 增加 NOCA 選配；診斷 7 項合成回歸通過，正式 Windows 及 PCIC 尚未驗收）。
