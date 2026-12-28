@@ -6,7 +6,7 @@
 
 ## 目錄
 
-- `skills/`：Codex 個人技能，共 39 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
+- `skills/`：Codex 個人技能，共 40 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
 - `.github/`：GitHub 設定。
 
 ## 審計第二大腦 2.0（2026-11-30 新增）
@@ -117,6 +117,7 @@
 
 | 技能 | 功能 | 快速指令 |
 |---|---|---|
+| [local-ai-film-director](skills/local-ai-film-director/README.md)（本機 AI 電影導演） | 劇情／素材訪談、分鏡確認、本機模型盤點與實際試拍、逐鏡排程續作、A/B 速度品質測試及影片驗收；獨立於審計第二大腦，不將私人素材送外部生成服務。 | `啟用本機 AI 電影導演`、`local-ai-film-director` |
 | `3d-animation-short-generator` | 從故事概念規劃角色、場景、分鏡及聲音，製作 3D 動畫短片。 | `做 3D 動畫短片` |
 | `brand-promo-video-generator` | 將品牌、產品、網站或 App 資料整理成宣傳短片流程。 | `做品牌宣傳片` |
 | `co-op-game-intro-generator` | 製作雙人合作遊戲選單或開場動畫。 | `做合作遊戲開場` |
@@ -173,3 +174,5 @@
 - `public/geolibre/yilan-short-trip-20260926` 是單次宜蘭分析成果，未被README或技能引用，不屬於技能安裝內容；已從目前分支移除其成果與專用產生／發布流程，歷史提交可回復。GeoLibre兩種技能保留。
 
 最後同步日期：2026-12-23（審計第二大腦 2.7 增加 NOCA 選配；診斷 7 項合成回歸通過，正式 Windows 及 PCIC 尚未驗收）。
+
+最後同步日期：2026-12-28（新增本機 AI 電影導演、12 項回歸通過；使用者 GPU 與實際 ComfyUI 工作流須在本機試拍驗收）。

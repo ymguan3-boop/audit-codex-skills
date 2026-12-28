@@ -1,0 +1,9 @@
+group,run,cold_or_warm,model_revision,workflow_sha256,seed,width,height,frames,fps,steps,attention_mode,os_python_torch_cuda_abi,driver,gpu,elapsed_seconds,peak_vram_mib,peak_ram_mib,status,error,output_sha256,face_review,motion_review,temporal_review,review_notes
+baseline,1,cold,,,,,,121,24,,,,,,,,,未執行,,,,,,
+baseline,2,cold,,,,,,121,24,,,,,,,,,未執行,,,,,,
+baseline,3,warm,,,,,,121,24,,,,,,,,,未執行,,,,,,
+baseline,4,warm,,,,,,121,24,,,,,,,,,未執行,,,,,,
+candidate,1,cold,,,,,,121,24,,,,,,,,,未執行,,,,,,
+candidate,2,cold,,,,,,121,24,,,,,,,,,未執行,,,,,,
+candidate,3,warm,,,,,,121,24,,,,,,,,,未執行,,,,,,
+candidate,4,warm,,,,,,121,24,,,,,,,,,未執行,,,,,,

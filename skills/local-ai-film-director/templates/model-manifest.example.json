@@ -1,0 +1,12 @@
+{
+  "models": [
+    {
+      "path": "diffusion_models/replace-with-verified-model.safetensors",
+      "source": "https://example.invalid/replace-with-official-source",
+      "revision": null,
+      "license": null,
+      "sha256": null,
+      "bytes": null
+    }
+  ]
+}
