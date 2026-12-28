@@ -31,6 +31,35 @@ ImageBatch CreateVideo SaveImage SaveVideo
 SAFE_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 SAFE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm", ".mov", ".gif", ".mkv"}
 
+def normalize_server_subfolder(value):
+    """Canonicalize only a ComfyUI output subfolder received from /history."""
+    if not isinstance(value, str) or not value:
+        raise ValueError("Invalid output subfolder")
+    normalized = value.replace(chr(92), "/")
+    # Every component belongs to our designated namespace and is an ASCII ID.
+    # Reject UNC, absolute, drive, traversal, empty components, percent-encoding
+    # and punctuation rather than normalizing away potentially unsafe segments.
+    if any(not SAFE_ID.fullmatch(part) for part in normalized.split("/")):
+        raise ValueError("Invalid output subfolder")
+    return normalized
+
+def validate_server_filename(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}\.[A-Za-z0-9]{1,5}", value):
+        raise ValueError("Invalid filename")
+    if pathlib.Path(value).suffix.lower() not in SAFE_EXT:
+        raise ValueError("Unsupported artifact extension")
+    return value
+
+def validate_server_artifact(item, expected_subfolder, shot_id):
+    if not isinstance(item, dict) or item.get("type") != "output":
+        raise ValueError("Not a declared output artifact")
+    subfolder = normalize_server_subfolder(item.get("subfolder"))
+    filename = validate_server_filename(item.get("filename"))
+    if subfolder != expected_subfolder or not filename.startswith(shot_id + "_"):
+        raise ValueError("Output not in the designated project namespace")
+    return {**item, "filename": filename, "subfolder": subfolder}
+
+
 def confined(root, name):
     root = pathlib.Path(root).resolve()
     if not isinstance(name, str) or not name or "\\" in name or ":" in name:
@@ -90,17 +119,11 @@ class LocalAPI:
                 raise ValueError("Oversized API JSON")
             return json.loads(body)
     def artifact(self, item, target):
-        filename = item.get("filename")
-        subfolder = item.get("subfolder", "")
-        if item.get("type") != "output" or not isinstance(filename, str) or not filename:
+        if not isinstance(item, dict) or item.get("type") != "output":
             raise ValueError("Not a declared output artifact")
-        if pathlib.PurePosixPath(filename).name != filename or "\\" in filename or ":" in filename:
-            raise ValueError("Invalid filename")
-        if not isinstance(subfolder, str) or "\\" in subfolder or ":" in subfolder or pathlib.PurePosixPath(subfolder).is_absolute() or ".." in pathlib.PurePosixPath(subfolder).parts:
-            raise ValueError("Invalid output subfolder")
+        filename = validate_server_filename(item.get("filename"))
+        subfolder = normalize_server_subfolder(item.get("subfolder"))
         ext = pathlib.Path(filename).suffix.lower()
-        if ext not in SAFE_EXT:
-            raise ValueError("Unsupported artifact extension")
         query = urllib.parse.urlencode({"filename": filename, "subfolder": subfolder, "type":"output"})
         target = pathlib.Path(str(target) + ext)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -373,9 +396,7 @@ def run(args):
                         if not SAFE_ID.fullmatch(node_id):
                             raise ValueError("Unsafe output node id")
                         prefix = f"local-ai-film-director/{plan['project_id']}/{args.phase}/{sid}"
-                        subfolder = item.get("subfolder","")
-                        if subfolder != str(pathlib.PurePosixPath(prefix).parent) or not item.get("filename","").startswith(sid+"_"):
-                            raise ValueError("Output not in the designated project namespace")
+                        item = validate_server_artifact(item, str(pathlib.PurePosixPath(prefix).parent), sid)
                         target=confined(project,f"renders/{args.phase}/{sid}/node-{node_id}-{index}")
                         out=api.artifact(item,target)
                         files.append({"path":out.relative_to(project).as_posix(),"sha256":digest(out),"bytes":out.stat().st_size})

@@ -41,7 +41,7 @@ python scripts/film_local.py inspect --root /path/to/workstation --model-dir /pa
 
 - 複製 `templates/plan.example.json` 至私人專案 `plan.json`，填入故事、秒數與鏡頭，請確定逐項核准狀態是真實的。範例刻意都設為 false。
 - 將驗證過的 ComfyUI API 格式 prompt JSON 放入 `workflows/`，素材按已確認工作流置於本機 ComfyUI input；不能將 GUI workflow JSON 直接傳給 API。只允許腳本內列出的本機基礎節點，未列出的節點須先由 Agent 查證不連網、不執行任意程式、再獨立審查擴充；不自動允許外部節點。允許上傳素材至遠端 localhost API 的說法僅指同一台使用者授權設備，絕不使用第三方 API。
-- `SaveImage`／`SaveVideo` 的輸出前綴由工具限定，避免覆蓋其他專案；輸出從本機 API /view 下載到專案 renders 並計算 SHA。所有相對路徑必須在專案範圍內。
+- `SaveImage`／`SaveVideo` 的輸出前綴由工具限定，避免覆蓋其他專案；輸出從本機 API /view 下載到專案 renders 並計算 SHA。Windows ComfyUI /history 回傳的 subfolder 採伺服器端專用正規化（反斜線轉斜線）後仍嚴格核對專案／phase／鏡頭前綴；拒絕 UNC、磁碟機、絕對路徑、空白或重複分隔組件、點路徑、穿越與非法檔名，/view 只送安全相對目錄。使用者設定的檔案路徑規則不變。所有相對路徑必須在專案範圍內。
 
 ```sh
 python scripts/film_local.py run --project /path/to/private-film --phase sample --confirm
@@ -75,7 +75,7 @@ QA 產生 FFprobe 實際結果，並用 FFmpeg 掃描長黑畫面、凍結及音
 python -m unittest discover -s tests -v
 ```
 
-2026-12-28：Linux Python 3.12.16 的 12 項回歸皆通過（詳見 [TEST_REPORT.md](TEST_REPORT.md)）。測試使用本機模擬 HTTP 服務（不需 GPU 或模型）、測試暫存目錄，以及有 FFmpeg 時由 FFmpeg 本機建立的非敏感測試片。模擬測試只證明調度／狀態／API 契約及技術驗證流程，不是 ComfyUI 真實運算或使用者 GPU 實驗。需要實際配對已安裝工作流及試拍驗證。圖生影原生解析度、每鏡耗時、模型輸入格式、支援節點、顯存、顯示卡驅動依實際模型與設備；硬體可能不足、連線可能中斷。允許本機生成不代表允許分享或將檔案上傳 GitHub。此倉庫僅提供通用腳本與流程，沒有私有素材、模型權重或 API 金鑰。
+2026-12-28：Linux Python 3.12.16 的 15 項回歸皆通過（含 Windows 格式輸出路徑及惡意路徑回歸）（詳見 [TEST_REPORT.md](TEST_REPORT.md)）。測試使用本機模擬 HTTP 服務（不需 GPU 或模型）、測試暫存目錄，以及有 FFmpeg 時由 FFmpeg 本機建立的非敏感測試片。模擬測試只證明調度／狀態／API 契約及技術驗證流程，不是 ComfyUI 真實運算或使用者 GPU 實驗。需要實際配對已安裝工作流及試拍驗證。圖生影原生解析度、每鏡耗時、模型輸入格式、支援節點、顯存、顯示卡驅動依實際模型與設備；硬體可能不足、連線可能中斷。允許本機生成不代表允許分享或將檔案上傳 GitHub。此倉庫僅提供通用腳本與流程，沒有私有素材、模型權重或 API 金鑰。
 
 ## 本機速度與品質 A/B 測試
 

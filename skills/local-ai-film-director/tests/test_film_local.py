@@ -35,7 +35,10 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
         prefix=graph["1"]["inputs"]["filename_prefix"]
         self.server.submissions+=1
         pid=f"mock-{self.server.submissions}"
-        self.server.jobs[pid]={"outputs":{"1":{"images":[{"type":"output","filename":prefix.rsplit("/",1)[1]+"_00001_.png","subfolder":prefix.rsplit("/",1)[0]}]}},"status":{"status_str":"success","completed":True}}
+        subfolder=prefix.rsplit("/",1)[0]
+        if self.server.windows_paths:
+            subfolder=subfolder.replace("/", chr(92))
+        self.server.jobs[pid]={"outputs":{"1":{"images":[{"type":"output","filename":prefix.rsplit("/",1)[1]+"_00001_.png","subfolder":subfolder}]}},"status":{"status_str":"success","completed":True}}
         self.reply({"prompt_id":pid})
     def do_GET(self):
         path=urllib.parse.urlsplit(self.path).path
@@ -49,14 +52,17 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
             pid=path.split("/")[-1]
             self.reply({pid:self.server.jobs[pid]} if pid in self.server.jobs else {})
         elif path=="/view":
+            self.server.views.append(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query))
             self.reply(PAYLOAD,"image/png")
         else:
             self.send_error(404)
 
 @contextlib.contextmanager
-def mock_service():
+def mock_service(windows_paths=False):
     server=http.server.ThreadingHTTPServer(("127.0.0.1",0),MockHandler)
     server.jobs={}
+    server.windows_paths=windows_paths
+    server.views=[]
     server.submissions=0
     worker=threading.Thread(target=server.serve_forever,daemon=True)
     worker.start()
@@ -119,6 +125,35 @@ class FilmTest(unittest.TestCase):
             self.assertEqual(server.submissions,3)
             f.run(args(self.p,url,"full"))
             self.assertEqual(server.submissions,3)
+    def test_windows_history_subfolder_accepts_and_normalizes_view(self):
+        write_plan(self.p)
+        with mock_service(windows_paths=True) as (server,url):
+            done=f.run(args(self.p,url))
+            self.assertEqual(done["shots"]["s1"]["status"],"done")
+            self.assertEqual(server.views[0]["subfolder"],["local-ai-film-director/example/sample"])
+            self.assertEqual(server.views[0]["filename"],["s1_00001_.png"])
+            self.assertEqual(server.submissions,1)
+    def test_output_subfolder_invalid_paths(self):
+        good="local-ai-film-director/example/sample"
+        self.assertEqual(f.normalize_server_subfolder(good.replace("/", chr(92))),good)
+        self.assertEqual(f.normalize_server_subfolder("local-ai-film-director"+chr(92)+"example/sample"),good)
+        bad=("", None, "/local-ai-film-director/example/sample", chr(92)+"local-ai-film-director", chr(92)*2+"host"+chr(92)+"share",
+             "C:/local-ai-film-director", "C:"+chr(92)+"example", "local-ai-film-director/../sample",
+             "local-ai-film-director"+chr(92)+".."+"/sample", "local-ai-film-director//sample",
+             "local-ai-film-director"+chr(92)+"/sample", "local-ai-film-director/./sample", "local-ai-film-director/sample/",
+             "local-ai-film-director/%2e%2e/sample", "local-ai-film-director/sample:evil", "local-ai-film-director/?sample")
+        for x in bad:
+            with self.subTest(path=x):
+                with self.assertRaises(ValueError):
+                    f.normalize_server_subfolder(x)
+    def test_filename_and_namespace_invalid(self):
+        good="local-ai-film-director/example/sample"
+        for name in ("../s1_00001_.png", "s1_"+chr(92)+"test.png", "C:s1.png", "s1_.svg", "s1_.png%00", "s1_..png", "s1_.png ", "other_001.png"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    f.validate_server_artifact({"filename":name,"subfolder":good,"type":"output"},good,"s1")
+        with self.assertRaises(ValueError):
+            f.validate_server_artifact({"filename":"s1_00001_.png","subfolder":"local-ai-film-director/other/sample","type":"output"},good,"s1")
     def test_pause(self):
         write_plan(self.p)
         (self.p/"PAUSE").touch()
