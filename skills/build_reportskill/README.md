@@ -1,94 +1,83 @@
-# build_reportskill — 審計機關調查報告自動彙整工具
+# audit-report-builder — 審計機關調查報告自動彙整工具（v2）
 
-從**調查計畫**與**工作底稿**（.doc/.docx）自動產出符合審計機關格式之調查報告（.docx）。
+依審計機關聯合稽察調查報告格式，將調查成果彙整為正式調查報告（.docx）。v2 以**設定檔模式**為主：以 JSON／YAML 描述章節、四段式查明處理事項與表格，先輸出骨架確認，再一次產出符合版式、表號連續、已完成清稿與 QA 檢核的報告。
 
 ## 特色
 
-- 支援 .doc 與 .docx 輸入格式
-- 自動依使用者格式規格套用縮排、粗體、字型、行高
-- 自動從工作底稿去重、分節（依各公所）
-- 支援多份工作底稿同時彙入
-- 柒、查核意見保留特殊格式（township heading、注意事項、首筆粗體）
-- 表格自動保留並套用 12pt 表身字型
+- **設定檔模式（JSON／YAML）**：章節、文字、法規引文、表格、表號全部由設定檔決定，不硬寫他案內容
+- **兩段式流程**：`--skeleton` 先出章節骨架 markdown 供確認，再 `--config` 產 DOCX
+- **版式對齊定稿**：A4、頁邊距/縮排/行高、標楷體、16/14/12/10pt、頁尾「- N -」、表1三欄懸掛縮排、表4分節式表格
+- **表號自動管理**：自動連號、支援子表 `5-1`／`5-2`，正文以 `{{tbl:key}}` 引用，出稿檢查重號與漏號
+- **事項四段式**：問題式標題→法規引文（`[附件P#]`）→事實→「擬通知……」
+- **出稿前清稿與 QA**：強制標楷體、清除紅字／醒目提示／殘留繪圖；檢核表號、表題空格、字型、錯字、括號體例、附件頁碼、句末標點、表格細欄等，並輸出檢核報告
+- **舊版後備模式**：保留 `--plan`／`--workpapers` 由調查計畫與工作底稿萃取初稿（`.docx`；`.doc` 需 pywin32）
 
-## 格式規格
+## 檔案
 
-| 層級 | 左縮排 | 首行縮排 | 粗體 | 字型大小 |
-|------|--------|----------|------|----------|
-| **TITLE** | 0 | 0 | ✓ | 18pt |
-| **L1**（壹、貳…） | 0 | 0 | ✓ | 16pt |
-| **L2**（一、二…） | 1字元(320twips) | -2字元 | ✓ | 16pt |
-| **L3**（(一)(二)） | 3字元(960twips) | -2字元 | ✓ | 16pt |
-| **L4**（1.2.3.） | 6字元(1920twips) | -2字元 | ✓ | 16pt |
-| **Body** | 4字元(1280twips) | 2字元(640twips) | ✗ | 16pt |
-| **Table title** | 置中 | — | ✗ | 14pt |
-| **Table body** | — | — | ✗ | 12pt |
-| **Source note** | — | — | ✗ | 10pt |
-
-- 字型：標楷體
-- 固定行高：28pt
-- 全形括號自動轉換
+| 檔案 | 說明 |
+|---|---|
+| `SKILL.md` | 技能規範：章節骨架、版式規格、設定檔欄位、工作流程與 QA 檢核清單 |
+| `build_report.py` | 主程式 |
+| `template/調查報告.docx` | 樣板（僅沿用頁面與樣式容器，內文清空重排） |
+| `examples/調查報告範例設定.json` | 完整範例設定（宜蘭縣國土保育案節錄，可直接複製改寫） |
 
 ## 安裝
 
 ```powershell
-# 複製至 opencode skill 目錄
-cp -Recurse build_reportskill "$env:USERPROFILE\.config\opencode\skills\audit-report-builder"
+# OpenCode
+Copy-Item -Recurse -Force ".\*" "$env:USERPROFILE\.config\opencode\skills\audit-report-builder\"
 
-# 相依套件
-pip install python-docx lxml pywin32
+# Codex（資料夾名 build_reportskill）
+Copy-Item -Recurse -Force ".\*" "$env:USERPROFILE\.codex\skills\build_reportskill\"
+```
+
+相依套件：
+
+```powershell
+pip install python-docx lxml pywin32 pyyaml
 ```
 
 ## 使用方式
 
-### 命令列
+### 1. 先輸出骨架確認
 
 ```powershell
-python build_report.py `
-  --plan "調查計畫.doc" `
-  --workpapers "工作底稿(1).docx" `
-  --workpapers "工作底稿(2).docx" `
-  --output "調查報告_完成.docx"
+$sk = "$env:USERPROFILE\.config\opencode\skills\audit-report-builder"
+python "$sk\build_report.py" --config ".\report_config.json" --skeleton ".\骨架.md"
 ```
 
-### 參數說明
+### 2. 產出 DOCX 並執行 QA
+
+```powershell
+python "$sk\build_report.py" `
+  --config ".\report_config.json" `
+  --output ".\調查報告_YYYYMMDD.docx" `
+  --qa `
+  --lint-report ".\調查報告_YYYYMMDD_檢核報告.md" `
+  --attachments ".\附件.pdf"    # 選用，可重複，用於核對 [附件P#] 頁碼上限
+```
+
+### 3. 舊版後備模式（僅供無設定檔之初稿）
+
+```powershell
+python "$sk\build_report.py" --plan ".\調查計畫.docx" --workpapers ".\工作底稿.docx" --output ".\調查報告_初稿.docx" --qa
+```
+
+## 主要參數
 
 | 參數 | 說明 |
-|------|------|
-| `--plan` | 調查計畫檔案路徑（.doc 或 .docx） |
-| `--workpapers` | 工作底稿檔案路徑，可重複指定多份 |
-| `--template` | (選用) 自訂 Word 樣板路徑 |
-| `--output` | (選用) 輸出檔案路徑，預設為「調查報告_彙整完成.docx」 |
+|---|---|
+| `--config` | 設定檔路徑（JSON／YAML） |
+| `--skeleton` | 輸出章節骨架 markdown |
+| `--output` | 輸出 DOCX |
+| `--qa` | 出稿前檢核（有錯誤時結束碼非 0） |
+| `--lint-report` | 輸出檢核報告 markdown |
+| `--attachments` | 附件 PDF，可重複，用於 `[附件P#]` 頁碼核對 |
+| `--no-clean` | 不做清稿（保留紅字／醒目提示等，僅除錯用） |
+| `--plan`／`--workpapers`／`--template` | 舊版後備萃取模式參數 |
 
-### 做為 opencode 技能
+## 注意事項
 
-載入 `SKILL.md` 後，opencode 會自動引導輸入調查計畫及工作底稿檔案。
-
-## 產出章節結構
-
-1. 壹、查核緣起（含調查對象及範圍）
-2. 貳、查核依據
-3. 參、查核範圍（含表1採購案件明細）
-4. 肆、查核限制（固定文句）
-5. 伍、查核重點
-6. 陸、查核事實（去重＋工作底稿表格）
-7. 柒、查核意見（依公所分節）
-8. 捌、擬議處理意見（含聯絡資訊）
-9. 玖、附錄（工作底稿索引＋調查計畫）
-
-## 檔案結構
-
-```
-build_reportskill/
-├── build_report.py          # 主程式
-├── SKILL.md                 # opencode 技能描述
-├── README.md                # 本使用說明
-└── template/
-    └── 調查報告.docx         # Word 樣板
-```
-
-## 環境需求
-
-- Python 3.8+
-- python-docx, lxml, pywin32 (optional, for .doc support)
-- Windows (for pywin32 .doc 讀取)
+- 不覆蓋既有成果檔；新產出一律另存新檔。
+- 設定檔欄位、版式規格與 QA 項目詳見 `SKILL.md`；完整範例見 `examples/調查報告範例設定.json`。
+- 所有案件內容（機關名稱、數據、法規引文、附件頁碼）須由當次資料提供，不得杜撰。

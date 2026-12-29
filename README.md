@@ -47,7 +47,7 @@
 | `audit-working-paper` | 依查核事實及案例產出四階段審計工作底稿，含法規版本認定、金額認定與罰則取捨、查核事實總數明細表（表號、5 欄限制、項次引用）、無異常取捨及交稿檢核，並產出 MD 與 Word。 | `生成工作底稿`、`working-paper` |
 | `audit-investigation-plan` | 依調查主題產出調查計畫，並可接續產出法規、調閱資料清單及缺失評估問卷。 | `生成調查計畫`、`investigation-plan` |
 | `audit-info-publish` | 參考審計部近 2 年類似案例，撰寫正式重要審計資訊發布稿。 | `寫審計資訊`、`audit-info-publish` |
-| `audit-report-builder`（資料夾：`build_reportskill`） | 彙整調查計畫與工作底稿，產出完整調查報告。 | `彙整調查報告`、`audit-report` |
+| `audit-report-builder`（資料夾：`build_reportskill`） | 調查報告彙整 v2：設定檔模式（JSON／YAML）先出骨架再產 DOCX，自動表號、版式、清稿與 QA；保留舊版萃取後備模式。 | `彙整調查報告`、`audit-report` |
 | `gov-intelligence` | 蒐集地方政府與公共議題資訊，分析事件脈絡、風險及審計切入點。 | `情資分析`、`地方情資`、`gov-intelligence` |
 
 ### 採購、司法與資料蒐集
