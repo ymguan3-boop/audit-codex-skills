@@ -58,11 +58,12 @@ print(json.dumps(r))"""
     except ValueError:
         return {}
 
-def model_files(root):
+def model_files(root, models_root=None):
     result = {}
     for kind, names in MODELS.items():
         for name in names:
-            p = pathlib.Path(root) / "models" / kind / name if root else None
+            base = pathlib.Path(models_root) if models_root else (pathlib.Path(root) / "models" if root else None)
+            p = base / kind / name if base else None
             try:
                 result[name] = {"found": p.is_file(), "bytes": p.stat().st_size if p.is_file() else 0} if p else {"found":False, "bytes":0}
             except OSError:
@@ -121,6 +122,8 @@ def assess(report, profile):
     if profile == "full":
         if max((g["total_mib"] for g in report["nvidia_gpu"]),default=0) < 16000:
             concern.append("Below demonstrated local GPU tier; benchmark an authorized lower-resource workflow")
+        if report["nvidia_gpu"] and max(g["free_mib"] for g in report["nvidia_gpu"]) < 12000:
+            concern.append("Low currently free VRAM; wait for existing GPU workload or review safe offload before testing")
         if report["ram"].get("total_gib",0) < 60:
             concern.append("Below demonstrated RAM tier")
         if report["disk_free_gib"] < 100:
@@ -143,6 +146,7 @@ def main():
     p.add_argument("--ffmpeg", default=shutil.which("ffmpeg"))
     p.add_argument("--ffprobe", default=shutil.which("ffprobe"))
     p.add_argument("--comfy-root")
+    p.add_argument("--models-root",help="Optional explicit shared model directory; avoids false negatives when using extra_model_paths.yaml")
     p.add_argument("--comfy-url")
     p.add_argument("--ace-root")
     p.add_argument("--font")
@@ -155,7 +159,7 @@ def main():
     report = {"os":platform.system(),"os_release":platform.release(),"cpu": platform.processor() or platform.machine(),
               "logical_cpu":os.cpu_count(), "ram":ram(),"disk_free_gib":free, "nvidia_gpu":gpu(),
               "packages":packages(a.python),"ffmpeg":version(a.ffmpeg),"ffprobe":version(a.ffprobe),
-              "comfy":comfy(a.comfy_url),"models":model_files(a.comfy_root),
+              "comfy":comfy(a.comfy_url),"models":model_files(a.comfy_root,a.models_root),
               "ace_code_present": bool(ace and ace.is_dir() and any((ace/n).exists() for n in ("pyproject.toml","acestep","requirements.txt"))),
               "font_file_present":bool(a.font and pathlib.Path(a.font).is_file())}
     report["assessment"] = assess(report,a.profile)
