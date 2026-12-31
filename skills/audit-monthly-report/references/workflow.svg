@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+<title id="title">審計彙報系統月報查填助手流程圖</title>
+<desc id="desc">六個步驟：登入選項、載入上月確認完整、提供填報項目與來源位置、辨識比對、逐筆填報核對、總清冊及另行授權傳送。為示意，無真實公務資料。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#60758b"/></marker></defs>
+<rect width="1200" height="720" rx="22" fill="#f0f5fa"/>
+<rect width="1200" height="108" rx="22" fill="#122d46"/><path d="M0 82 H1200 V108 H0z" fill="#122d46"/>
+<g font-family="Noto Sans TC, Microsoft JhengHei, PingFang TC, sans-serif">
+<text x="52" y="47" fill="#fff" font-size="30" font-weight="700">審計彙報系統｜月報協作查填流程</text>
+<text x="52" y="79" fill="#c6d9ed" font-size="18">前置作業由使用者完成；AI 依來源資料查填並逐案協作</text>
+<path d="M400 247 H423 M774 247 H797 M974 360 V407 M800 523 H777 M426 523 H403" fill="none" stroke="#60758b" stroke-width="3" marker-end="url(#arrow)"/>
+<g>
+<rect x="52" y="134" width="348" height="226" rx="15" fill="white" stroke="#d2dfeb" stroke-width="2"/>
+<rect x="68" y="150" width="44" height="34" rx="9" fill="#0d6981"/>
+<text x="90" y="173" text-anchor="middle" fill="white" font-size="18" font-weight="bold">01</text>
+<text x="124" y="173" fill="#0d6981" font-size="17" font-weight="bold">使用者操作</text>
+<text x="68" y="214" fill="#142c45" font-size="23" font-weight="700">登入並選定填報項目</text>
+<text x="68" y="247" fill="#334a60" font-size="18">審計彙報系統（審計室作業）</text><text x="68" y="272" fill="#334a60" font-size="18">資料登錄 &amp; 傳送 &amp; 查詢</text><text x="68" y="297" fill="#334a60" font-size="18">選年度、月份、縣市及項目</text>
+<rect x="68" y="317" width="316" height="30" rx="7" fill="#e8eff5"/>
+<text x="78" y="338" fill="#0d6981" font-size="17" font-weight="700">範例：第 9 項重要公共建設表</text>
+</g><g>
+<rect x="426" y="134" width="348" height="226" rx="15" fill="white" stroke="#d2dfeb" stroke-width="2"/>
+<rect x="442" y="150" width="44" height="34" rx="9" fill="#0d6981"/>
+<text x="464" y="173" text-anchor="middle" fill="white" font-size="18" font-weight="bold">02</text>
+<text x="498" y="173" fill="#0d6981" font-size="17" font-weight="bold">使用者操作</text>
+<text x="442" y="214" fill="#142c45" font-size="23" font-weight="700">載入上月資料</text>
+<text x="442" y="247" fill="#334a60" font-size="18">點擊「載入上月資料」</text><text x="442" y="272" fill="#334a60" font-size="18">確認所有應續列管計畫已出現</text><text x="442" y="297" fill="#334a60" font-size="18">已部分更新時勿重載覆蓋</text>
+<rect x="442" y="317" width="316" height="30" rx="7" fill="#e8eff5"/>
+<text x="452" y="338" fill="#0d6981" font-size="17" font-weight="700">✓ 已載入且確認完整</text>
+</g><g>
+<rect x="800" y="134" width="348" height="226" rx="15" fill="white" stroke="#d2dfeb" stroke-width="2"/>
+<rect x="816" y="150" width="44" height="34" rx="9" fill="#0d6981"/>
+<text x="838" y="173" text-anchor="middle" fill="white" font-size="18" font-weight="bold">03</text>
+<text x="872" y="173" fill="#0d6981" font-size="17" font-weight="bold">交接給 AI</text>
+<text x="816" y="214" fill="#142c45" font-size="23" font-weight="700">提供查填資料</text>
+<text x="816" y="247" fill="#334a60" font-size="18">填報項目：9. 縣市公共建設表</text><text x="816" y="272" fill="#334a60" font-size="18">來源位置：D:\月報資料\本月</text><text x="816" y="297" fill="#334a60" font-size="18">確認來源月份與報表月份</text>
+<rect x="816" y="317" width="316" height="30" rx="7" fill="#e8eff5"/>
+<text x="826" y="338" fill="#0d6981" font-size="17" font-weight="700">AI 只追問缺漏資訊</text>
+</g><g>
+<rect x="800" y="410" width="348" height="226" rx="15" fill="white" stroke="#d2dfeb" stroke-width="2"/>
+<rect x="816" y="426" width="44" height="34" rx="9" fill="#5b4bc4"/>
+<text x="838" y="449" text-anchor="middle" fill="white" font-size="18" font-weight="bold">04</text>
+<text x="872" y="449" fill="#5b4bc4" font-size="17" font-weight="bold">AI 協作</text>
+<text x="816" y="490" fill="#142c45" font-size="23" font-weight="700">辨識與逐筆比對</text>
+<text x="816" y="523" fill="#334a60" font-size="18">本機 OCR／讀取表格</text><text x="816" y="548" fill="#334a60" font-size="18">核對名稱、期程、金額與單位</text><text x="816" y="573" fill="#334a60" font-size="18">分類可更新與例外案件</text>
+<rect x="816" y="593" width="316" height="30" rx="7" fill="#e8eff5"/>
+<text x="826" y="614" fill="#5b4bc4" font-size="17" font-weight="700">先核對原始檔，不猜數值</text>
+</g><g>
+<rect x="426" y="410" width="348" height="226" rx="15" fill="white" stroke="#d2dfeb" stroke-width="2"/>
+<rect x="442" y="426" width="44" height="34" rx="9" fill="#5b4bc4"/>
+<text x="464" y="449" text-anchor="middle" fill="white" font-size="18" font-weight="bold">05</text>
+<text x="498" y="449" fill="#5b4bc4" font-size="17" font-weight="bold">AI ＋ 使用者</text>
+<text x="442" y="490" fill="#142c45" font-size="23" font-weight="700">逐筆填列並存檔</text>
+<text x="442" y="523" fill="#334a60" font-size="18">核准批次 → 修改／新增 → 確定</text><text x="442" y="548" fill="#334a60" font-size="18">讀回資料，驗證是否成功</text><text x="442" y="573" fill="#334a60" font-size="18">缺件或不一致逐案確認</text>
+<rect x="442" y="593" width="316" height="30" rx="7" fill="#e8eff5"/>
+<text x="452" y="614" fill="#5b4bc4" font-size="17" font-weight="700">刪除與例外須明確確認</text>
+</g><g>
+<rect x="52" y="410" width="348" height="226" rx="15" fill="white" stroke="#d2dfeb" stroke-width="2"/>
+<rect x="68" y="426" width="44" height="34" rx="9" fill="#ae5c24"/>
+<text x="90" y="449" text-anchor="middle" fill="white" font-size="18" font-weight="bold">06</text>
+<text x="124" y="449" fill="#ae5c24" font-size="17" font-weight="bold">使用者驗收</text>
+<text x="68" y="490" fill="#142c45" font-size="23" font-weight="700">總清冊與正式傳送</text>
+<text x="68" y="523" fill="#334a60" font-size="18">核對最終筆數、差異、缺件</text><text x="68" y="548" fill="#334a60" font-size="18">提供新增／解除列管紀錄</text><text x="68" y="573" fill="#334a60" font-size="18">經另行授權才正式傳送</text>
+<rect x="68" y="593" width="316" height="30" rx="7" fill="#e8eff5"/>
+<text x="78" y="614" fill="#ae5c24" font-size="17" font-weight="700">已存檔 ≠ 已傳送</text>
+</g>
+<rect x="52" y="658" width="1096" height="38" rx="10" fill="#dfe9f3"/>
+<text x="72" y="683" fill="#254462" font-size="18" font-weight="bold">示意圖｜所有真實資料僅在機關核准環境處理；不得以猜測補值，也不會自動傳送。</text>
+</g></svg>
