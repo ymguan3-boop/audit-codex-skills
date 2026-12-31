@@ -6,7 +6,7 @@
 
 ## 目錄
 
-- `skills/`：Codex 個人技能，共 41 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
+- `skills/`：Codex 個人技能，共 42 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
 - `.github/`：GitHub 設定。
 
 ## 審計第二大腦 2.0（2026-11-30 新增）
@@ -148,6 +148,7 @@
 | 技能 | 功能 | 快速指令 |
 |---|---|---|
 | [local-ai-film-director](skills/local-ai-film-director/README.md)（本機 AI 電影導演） | 劇情／素材訪談、分鏡確認、本機模型盤點與實際試拍、逐鏡排程續作、A/B 速度品質測試及影片驗收；獨立於審計第二大腦，不將私人素材送外部生成服務。 | `啟用本機 AI 電影導演`、`local-ai-film-director` |
+| [local-ai-music-video](skills/local-ai-music-video/SKILL.md)（本機 AI MV 製作） | 本機硬體／授權與模型檢測、原創或已授權音樂、分鏡、角色一致性、演唱對嘴、跨鏡穩定的動態歌詞與自然片尾；包含唯讀 probe 和字幕時間驗證。 | `啟用本機 AI MV 製作`、`local-ai-music-video` |
 | `3d-animation-short-generator` | 從故事概念規劃角色、場景、分鏡及聲音，製作 3D 動畫短片。 | `做 3D 動畫短片` |
 | `brand-promo-video-generator` | 將品牌、產品、網站或 App 資料整理成宣傳短片流程。 | `做品牌宣傳片` |
 | `co-op-game-intro-generator` | 製作雙人合作遊戲選單或開場動畫。 | `做合作遊戲開場` |
@@ -156,6 +157,25 @@
 | `music-video-subtitle-generator` | 規劃 MV、歌詞字幕、節拍文字及鏡頭提示詞。 | `做 MV 字幕` |
 | `paper-collage-explainer-generator` | 將知識或觀點轉成紙張拼貼風格解說影片。 | `做拼貼畫解說影片` |
 | `papercraft-stop-motion-explainer` | 以紙藝、立體紙景及定格動畫解釋知識主題。 | `做紙藝定格解說動畫` |
+
+#### 本機 AI MV 製作：流程範例
+
+```mermaid
+flowchart TD
+  A[確認歌曲／素材與本機製作需求] --> B[唯讀檢查硬體、模型、授權及安裝狀態]
+  B --> C{符合條件且使用範圍有授權？}
+  C -->|否| D[停止有問題的步驟／選擇合法相容方案]
+  C -->|是| E[經同意安裝缺項並短樣本實測]
+  E --> F[確認歌曲與角色／分鏡]
+  F --> G[逐鏡圖像／影片生成及演唱對嘴]
+  G --> H[剪輯、節拍同步與跨鏡穩定歌詞]
+  H --> I[片尾、音畫及字幕驗收]
+  I --> J[交付經使用者核准的本機成品]
+```
+
+使用範例：`啟用 local-ai-music-video。使用我已確認的原創歌曲及本機角色參考圖製作完整 MV，先檢測硬體及相容性，列出需安裝的合法軟體與模型。風格為演唱穿插故事，歌詞採手寫動態效果，最後逐段驗收。`
+
+安裝時只複製 [技能目錄](skills/local-ai-music-video)，不含模型權重、大型程式、歌曲或影像。詳細見 [環境及安裝](skills/local-ai-music-video/references/setup.md)、[模型來源與授權](skills/local-ai-music-video/references/model-manifest.md)、[製作流程](skills/local-ai-music-video/references/production.md) 及 [驗收](skills/local-ai-music-video/references/acceptance.md)。個別模型可能有地區或用途限制，非所有模型都屬無限制開源。
 
 ### AI 與軟體整合
 
