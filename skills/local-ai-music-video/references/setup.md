@@ -17,7 +17,7 @@
 
 ```sh
 python scripts/probe.py --profile edit --workspace "<project disk>" --python "<python executable>" --ffmpeg "<ffmpeg executable>" --ffprobe "<ffprobe executable>"
-python scripts/probe.py --profile full --workspace "<project disk>" --comfy-root "<ComfyUI root>" --comfy-url http://127.0.0.1:8188 --ace-root "<ACE-Step install>" --python "<actual local Python>"
+python scripts/probe.py --profile full --workspace "<project disk>" --comfy-root "<ComfyUI root>" --models-root "<optional shared models directory>" --comfy-url http://127.0.0.1:8188 --ace-root "<ACE-Step install>" --python "<actual local Python>"
 ```
 
 可傳入 `--font` 檢查候選手寫字型存在；`--model-root` 覆蓋模型位置，其他自訂 ComfyUI 路徑由使用者明確提供。探測不搜整顆磁碟，不打開照片、歌詞、模型內容或認證資訊；沒有 NVIDIA 時顯存回報 unknown，不妄判為不可用。若已運行 ComfyUI，讀取真實 /system_stats、/object_info、/queue，只記錄概況、節點類型、候選模型是否存在，避免輸出 prompt 或工作內容。不得用第三方鏡像替代指定模型。結果需由助手針對實際分級解釋、補上官方當前授權及尺寸（不以探測的檔案存在替代 SHA256）。
