@@ -6,7 +6,7 @@
 
 ## 目錄
 
-- `skills/`：Codex 個人技能，共 40 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
+- `skills/`：Codex 個人技能，共 41 個（已清理：移除頂層重複 `3d-builder/` 與舊版 `審計輔助技能 for Codex/`，僅保留 `skills/` 內最新版）。
 - `.github/`：GitHub 設定。
 
 ## 審計第二大腦 2.0（2026-11-30 新增）
@@ -44,6 +44,7 @@
 |---|---|---|
 | `audit-secondbrain-setup`（舊版，預設不啟用） | 舊版 Obsidian、MCP、CLAUDE.md 設定，供歷史相容及參考。 | `第二大腦安裝`、`審計第二大腦設定` |
 | [audit-secondbrain-setup-2-0](skills/audit-secondbrain-setup-2-0/SKILL.md) | 審計第二大腦 2.0：官方 Obsidian Skills／CLI、自動偵測及增量升級（整包預設唯一啟用版）。 | `審計第二大腦 2.0 安裝`、`審計第二大腦 2.0 更新` |
+| [audit-monthly-report](skills/audit-monthly-report/SKILL.md) | 審計彙報系統（審計室作業）月報查填：人工登入、選定項目並確認載入上月資料後，逐筆核對、補件、協作及存檔；支援第9/10項公共建設表，正式傳送另行確認。 | `審計彙報月報查填`、`audit-monthly-report` |
 | `audit-working-paper` | 依查核事實及案例產出四階段審計工作底稿，含法規版本認定、金額認定與罰則取捨、查核事實總數明細表（表號、5 欄限制、項次引用）、無異常取捨及交稿檢核，並產出 MD 與 Word。 | `生成工作底稿`、`working-paper` |
 | `audit-investigation-plan` | 依調查主題產出調查計畫，並可接續產出法規、調閱資料清單及缺失評估問卷。 | `生成調查計畫`、`investigation-plan` |
 | `audit-info-publish` | 參考審計部近 2 年類似案例，撰寫正式重要審計資訊發布稿。 | `寫審計資訊`、`audit-info-publish` |
@@ -178,3 +179,5 @@
 最後同步日期：2026-12-28（新增本機 AI 電影導演、12 項回歸通過；使用者 GPU 與實際 ComfyUI 工作流須在本機試拍驗收）。
 
 2026-12-28：本機 AI 電影導演 v1.0.1 修補 Windows ComfyUI 回傳路徑相容性，維持安全相對路徑限制；15 項回歸通過。
+
+2026-12-31：新增審計彙報系統月報協作查填技能 `audit-monthly-report`，歸於「審計與第二大腦」。技能格式及 6 項合成資料檢核通過；第9項實務流程已完成，第10項依介面欄位建立指引、正式端到端尚未驗收。僅公開通用流程與唯讀工具，不包含實際公務資料。
