@@ -121,7 +121,7 @@
 | `3d-builder` | 使用 Blender、AI 3D 或 Three.js 建立、驗證及交付 3D 資產與互動場景。 | `做 3D 模型`、`Blender 建模`、`3d-builder` |
 | [3d-character-motion-studio](skills/3d-character-motion-studio/SKILL.md) | 3D人物參考圖、Face Lab擬合、Neko動畫、骨架／表情／衣髮連動、真實GLB驗收與電影試演。 | `使用 3D 角色建模與全身連動動畫技能` |
 
-**3D 角色建模與全身連動動畫（2027-01-01）**：[實際案例、流程與生成渲染圖](skills/3d-character-motion-studio/references/sanfeng-case.md)。先鎖定多視圖、完成實際3D模型，再逐動作試演並檢查接地、臉部與衣物跟隨。僅改3D質感圖片而不需要網格時請走圖像／影音技能。
+**3D 角色建模與全身連動動畫（2027-01-01 更新）**：[技能說明、實際案例、流程與真實渲染對照](skills/3d-character-motion-studio/README.md)。保留多視圖擬合及全身連動，新增紅線輪廓、腰臀腿一體修復、骨軸截面、動態保形及布料逐幀驗收，清楚區分候選與已通過範圍。僅改3D質感圖片而不需要網格時請走圖像／影音技能。
 
 ### 簡報與教學教材
 
