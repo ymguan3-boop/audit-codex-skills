@@ -30,3 +30,7 @@ python scripts/probe.py --profile full --workspace "<project disk>" --comfy-root
 4. 模型只在選定工作流需要時下載，使用 [Comfy 官方 workflow templates](https://github.com/Comfy-Org/workflow_templates)、官方 model card 取得實際模型名稱、子資料夾、固定修訂及 LFS/Xet 容量/雜湊。若下載必要模型缺少官方雜湊，不可宣稱已比對，記錄取得來源、固定 revision、本地 hash 並以模型卡檔案大小檢驗；來源/權利不明則停止。下載模型按實際 ComfyUI models 路徑放置，不是隨便改名字。 
 5. FFmpeg+FFprobe 從 [FFmpeg 官方下載](https://ffmpeg.org/download.html) 頁面所列可靠發佈來源安裝，依 CPU/OS、可用授權及 codec 選擇。Pillow、NumPy、SciPy 視需要依官方套件庫、版本相容性選取。台灣繁體字型 [辰宇落雁體](https://github.com/Chenyu-otf/chenyuluoyan_thin)，OFL1.1；v1.0 Monospaced 經實際 Pillow 成功，v2.0 曾遇到 FreeType 問題，先用實際預定全字測試，不盲目更新字型。
 6. ComfyUI 僅啟用 loopback 本地 API；核對 /object_info 內節點及選項，不暴露遠端、不使用 Comfy Cloud／伙伴付費 API。既有任務未結束不搶用 GPU、不關程序。以非敏感 sample 先生成圖片、5 秒圖生影和音訊 guide、短片實際解碼與字幕合成，記錄時間/峰值/錯誤。使用者確認代表性樣片後才進入正式批次。
+
+## 選用聲線參考與音源分離（V1.1）
+
+本機 ACE Music V1 Flash 若要沿用指定已核准 AI 聲線，先確認 HTDemucs / audio.cpp 兼容方案，缺項經同意才下載。全新聲線為預設，並非所有專案都需分離模型。已驗收固定 F16 權重及 CPU 四軌分離的方法、版本、SHA256、錯誤處理與使用者詢問範例見 [聲線選擇及 HTDemucs](voice-workflow.md)。既有 Python 分離安裝不能代替 Flash 的真機測試。
