@@ -5,6 +5,7 @@
 | 角色 | 文件/實驗工作流權重 | 官方來源及授權要點 |
 |---|---|---|
 | 音樂 | 使用者指定 ACE-Step 1.5 Turbo（2B DiT，按其官方硬體兼容性決定 LM） | [官方程式及安裝](https://github.com/ACE-Music/ACE-Step-1.5) MIT；[官方權重組織](https://huggingface.co/ACE-Step) 各權重另查，避免假站、未授權音源。 |
+| 聲線參考／分離（選用） | audio.cpp HTDemucs F16，84,059,168 bytes；固定版本與 SHA256 見[聲線工作流](voice-workflow.md) | [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash)、[模型 GGUF](https://huggingface.co/audio-cpp/audio.cpp-gguf/tree/main/HTDemucs-GGUF)，原 [Demucs](https://github.com/facebookresearch/demucs) MIT。只在需沿用核准聲線或分離時按需安裝；不自動套用舊聲線。 |
 | 圖片 | qwen_image_edit_2511_fp8mixed.safetensors | [Comfy-Org/Qwen-Image-Edit](https://huggingface.co/Comfy-Org/Qwen-Image-Edit) model card Apache-2.0；[官方 workflow](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_qwen_image_edit_2511.json)；須確認 FP8 支援、搭配相容 encoder/vae。 |
 | 圖片 encoder | qwen_2.5_vl_7b_fp8_scaled.safetensors | Comfy 官方 template 對應檔案，核對 precise repo、版本和授權。 |
 | 圖片 VAE | qwen_image_vae.safetensors | [Comfy-Org/Qwen-Image_ComfyUI](https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI)；核對授權。 |
