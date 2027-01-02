@@ -81,7 +81,7 @@
 +{"roles":[]}
 --- /dev/null
 +++ b/src/app/compact-editor.ts
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,100 @@
 +import { simpleKeyFrames,PLAYBACK_RATES,boundedSimpleKeys } from '../core/simple-keys'
 +import { sendToGame } from './game-sync'
 +import { h, toast } from './dom'
@@ -154,11 +154,12 @@
 +  // hand/foot is selected. Large mobile buttons operate local rotation axes.
 +  const limbTitle=h('span',{'aria-live':'polite'},'手腳操作');limbTitle.style.fontSize='12px'
 +  const moveTip=button('IK 移動',()=>{ed.setTool('move');notice.textContent='IK 移動：拖曳手腳節點或移動箭頭；上游關節跟隨。'})
-+  const turnTip=button('旋轉手腳',()=>{ed.setTool('rotate');notice.textContent='局部旋轉：可拖曳三色旋轉環，或使用下方 X／Y／Z 角度按鈕。'})
++  const turnTip=button('旋轉手腳',()=>{const limb=ed.tipLimb(ed.selected);if(limb&&ed.groundLocked(limb))ed.unlockGround(limb);ed.setTool('rotate');notice.textContent='局部旋轉：可拖曳三色旋轉環，或使用下方 X／Y／Z 角度按鈕。'})
 +  const stepSize=h('select',{'aria-label':'手腳旋轉每次角度'},h('option',{value:'5'},'5°'),h('option',{value:'15'},'15°'),h('option',{value:'30'},'30°'))
 +  const axes=h('div',{class:'frame-row','aria-label':'手掌腳掌三軸旋轉'},...(['x','y','z'] as const).flatMap(axis=>[-1,1].map(sign=>{const b=button(axis.toUpperCase()+(sign<0?'−':'+'),()=>{const step=Number(stepSize.value)*sign;if(ed.rotateTipLocal(ed.selected,axis,step))notice.textContent='已旋轉 '+axis.toUpperCase()+' '+step+'°；不平移關節。'+(ed.tipLimb(ed.selected)&&ed.pinOf(ed.tipLimb(ed.selected)!.id)?.lockRot?'此手腳固定方向，已更新該固定點方向。':'請儲存此幀或直接自動修順。')});b.setAttribute('aria-label','局部 '+axis.toUpperCase()+(sign<0?' 負向':' 正向')+'旋轉');return b})))
-+  const limbPanel=h('div',{id:'limb-rotation-controls',hidden:true},h('div',{class:'frame-row'},limbTitle,moveTip,turnTip,stepSize),axes)
-+  function refreshLimb(){const l=ed.tipLimb(ed.selected);limbPanel.hidden=!l||l.kind==='custom'||ed.playing;if(limbPanel.hidden||!l)return;limbTitle.textContent=(l.side==='left'?'左':l.side==='right'?'右':'')+(l.kind==='arm'?'手掌':'腳掌');moveTip.classList.toggle('primary',ed.tool==='move');turnTip.classList.toggle('primary',ed.tool==='rotate');moveTip.disabled=!ed.movable(l.end);turnTip.setAttribute('aria-pressed',String(ed.tool==='rotate'));moveTip.setAttribute('aria-pressed',String(ed.tool==='move'));const pin=ed.pinOf(l.id);limbTitle.title=pin?.lockRot?'目前固定方向：旋轉會更新固定點方向，位置保留。':'局部旋轉；IK移動可另外切換。'}
++  const floorLock=button('貼地拖動',()=>{const l=ed.tipLimb(ed.selected);if(l?.kind!=='leg')return;if(ed.groundLocked(l)){ed.unlockGround(l);notice.textContent='已解除本幀貼地模式，保留剛剛的姿勢。'}else if(ed.lockGround(l))notice.textContent='已貼地；拖曳腳踝即可水平連動雙腿及骨盆。';else notice.textContent='此姿勢貼地不可達（可能已有固定點），請先調整髖膝。'})
++  const limbPanel=h('div',{id:'limb-rotation-controls',hidden:true},h('div',{class:'frame-row'},limbTitle,moveTip,turnTip,stepSize,floorLock),axes)
++  function refreshLimb(){const l=ed.tipLimb(ed.selected);limbPanel.hidden=!l||l.kind==='custom'||ed.playing;if(limbPanel.hidden||!l)return;limbTitle.textContent=(l.side==='left'?'左':l.side==='right'?'右':'')+(l.kind==='arm'?'手掌':'腳掌');floorLock.hidden=l.kind!=='leg';floorLock.disabled=!!ed.pinOf(l.id);floorLock.textContent=ed.groundLocked(l)?'解除貼地':'貼地拖動';floorLock.setAttribute('aria-pressed',String(ed.groundLocked(l)));floorLock.classList.toggle('primary',ed.groundLocked(l));moveTip.classList.toggle('primary',ed.tool==='move');turnTip.classList.toggle('primary',ed.tool==='rotate');moveTip.disabled=!ed.movable(l.end);turnTip.setAttribute('aria-pressed',String(ed.tool==='rotate'));moveTip.setAttribute('aria-pressed',String(ed.tool==='move'));const pin=ed.pinOf(l.id);limbTitle.title=pin?.lockRot?'目前固定方向：旋轉會更新固定點方向，位置保留。':'局部旋轉；IK移動可另外切換。'}
 +  const fbar=h('div',{id:'frame-bar'},
 +    h('div',{class:'frame-row'},prev,play,next,count,frame),h('div',{class:'frame-row'},h('span',{},'播放速度'),speed),
 +    slider,limbPanel,
@@ -175,7 +176,7 @@
 +    play.textContent=ed.playing?'⏸ 暫停':'▶ 播放'
 +    prev.disabled=ed.wholeFrame<=0;next.disabled=ed.wholeFrame>=ed.clip.length
 +    if(ed.playing){notice.textContent='播放中';return}
-+    if(pending()){notice.textContent='尚有 '+ed.unkeyed+' 個未儲存變更，'+(simple()?'儲存即自動插補相鄰關鍵姿勢。':'按「儲存此幀」。');return}
++    if(ed.groundReport){const r=ed.groundReport;notice.textContent=r.success?'本幀貼地水平連動'+(r.limited?'（已限制不可達跨度）':'')+'；'+(r.vertices?'鞋底已量測':'未找到蒙皮鞋底，採踝高度估算')+'，儲存即修順相鄰姿勢。':'⚠ 此貼地姿勢不可達；保留原姿勢。';return}if(pending()){notice.textContent='尚有 '+ed.unkeyed+' 個未儲存變更，'+(simple()?'儲存即自動插補相鄰關鍵姿勢。':'按「儲存此幀」。');return}
 +    if(last!==ed.wholeFrame||lastClip!==ed.clip.id){last=ed.wholeFrame;lastClip=ed.clip.id;const issues=inspectFrame(ed.clip,last,ed.rig.height);notice.textContent=ed.missed.length?'固定點不可達：'+ed.missed.length+' 個。':issues.length?'偵測 '+issues.length+' 個疑似突變，可檢查此幀。':'第 '+last+' 幀；可選取關節手動修改。'}
 +  }
 +  ed.on((e)=>{if(e==='model'){sourceClips.clear();indexes.clear();for(const c of ed.clips)sourceClips.set(c.id,c);joints();ed.autoKey=false;ed.reachOf={...ed.reachOf,mode:'frame'};requestAnimationFrame(()=>view.look('keep'))}if(e==='select'&&[...joint.options].some(o=>o.value===String(ed.selected)))joint.value=String(ed.selected);refresh()})
@@ -216,7 +217,8 @@
    toastTimer = window.setTimeout(() => { el.className = '' }, bad ? 7000 : 3200)
 --- a/src/app/editor.ts
 +++ b/src/app/editor.ts
-@@ -1,21 +1,25 @@
+@@ -1,21 +1,26 @@
++import {captureGroundFoot,driveGroundFoot,protectGroundInterpolation,type GroundFootCapture,type GroundFootResult} from '../core/ground-foot'
 +import { PLAYBACK_RATES } from '../core/simple-keys'
  import { Group, Quaternion, Vector3, type Mesh, type Object3D, type Texture, type WebGLRenderer } from 'three'
  import { bakeForFile, bakeForThree, importClip } from '../core/bake'
@@ -245,7 +247,7 @@
  import { loadModel, loadProp, mannequinModel, type LoadedModel } from './load'
  import { pictureOf } from './picture'
  
-@@ -39,6 +43,8 @@
+@@ -39,6 +44,8 @@
    readonly failed: readonly { readonly file: string; readonly why: string }[]
  }
  interface Step { readonly doc: Doc; readonly label: string }
@@ -254,7 +256,7 @@
  
  const HISTORY = 200
  
-@@ -47,6 +53,7 @@
+@@ -47,6 +54,7 @@
    model: LoadedModel = mannequinModel()
    frame = 0
    playing = false
@@ -262,16 +264,18 @@
    selected = -1
    tool: Tool = 'rotate'
    autoKey = true
-@@ -66,6 +73,8 @@
+@@ -66,6 +74,10 @@
    private future: Step[] = []
    private drag: { doc: Doc; label: string } | undefined
    private pending = new Map<string, readonly number[]>()
++  private groundEdits=new Map<string,Set<string>>();private groundToken='';private groundFeet=new Set<string>();private groundOptOut=new Set<string>();private _groundReport?:GroundFootResult
++  get groundReport():GroundFootResult|undefined{this.syncGround();return this._groundReport}
 +  // Immutable document versions keep exact anchor history with undo/redo.
 +  private readonly anchorDocs = new WeakMap<Doc,ManualSessions>()
    private limbCache: { tips: readonly string[]; model: LoadedModel; limbs: readonly Limb[] } | undefined
    private copiedKeys: C.CopiedKeys | undefined
    private copiedPose: Map<string, readonly number[]> | undefined
-@@ -108,13 +117,14 @@
+@@ -108,13 +120,14 @@
  
    // ---------- history ----------
  
@@ -287,7 +291,7 @@
      this.doc = doc
      this.dirty = true
      this.emit('doc')
-@@ -156,8 +166,48 @@
+@@ -156,8 +169,49 @@
    }
  
    setClip(clip: Clip, label: string): void {
@@ -332,13 +336,21 @@
 +      // Discard only previously generated support curves, never explicit/manual leg changes.
 +      const tracks={...r.clip.tracks};for(const id of s.support??[])if(!s.anchors.has(id)&&this.clip.tracks[id]===s.latest.tracks[id]){if(s.base.tracks[id])tracks[id]=s.base.tracks[id]!;else delete tracks[id]}
 +      const protection=new Map(s.anchors);for(const [id,track]of Object.entries(this.clip.tracks))if(track!==s.latest.tracks[id]&&!protection.has(id))protection.set(id,new Map());const support=preserveAnchorSupport(s.base,{...r.clip,tracks},this.rig,protection,preserveFrames?new Set([...preserveFrames].filter(f=>![...s.anchors.values()].some(m=>m.has(f)))):undefined);supportFrames=support.frames;supportMissed=support.unreachable;supportError=support.maxError
-+      const sessions=new Map(this.anchorDocs.get(this.doc));sessions.set(this.clip.id,{...s,latest:support.clip,support:support.tracks});this.commitClip(support.clip,'修順完整動作',sessions);this.refresh()
++      const edited=this.groundEdits.get(this.clip.id),activeGround=new Set(this.rig.limbs.filter(l=>edited?.has(l.id)&&[l.upper,l.middle,l.end].some(i=>s.anchors.has(trackId(this.rig.nodes[i]!.key,'q')))).map(l=>l.id)),hard=new Set([0,this.clip.length,...(preserveFrames??[]),...[...s.anchors.values()].flatMap(m=>[...m.keys()])]);const ground=protectGroundInterpolation(this.rig,s.base,support.clip,activeGround,hard);supportFrames+=ground.corrected;supportMissed+=ground.missed
++      const sessions=new Map(this.anchorDocs.get(this.doc));sessions.set(this.clip.id,{...s,latest:ground.clip,support:support.tracks});this.commitClip(ground.clip,'修順完整動作',sessions);this.refresh()
 +    }
 +    const rapid=r.metrics.filter(m=>m.channel==='q'?m.correction.speed>240||m.result.speed>600&&m.result.speed>m.original.speed*1.45:m.correction.speed>Math.max(.1,this.rig.height*1.5)).map(m=>parseTrackId(m.id).node);return{changed:r.changed,skipped:r.skipped+stale,frames:r.frames,anchors:this.manualAnchorCount,supportFrames,supportMissed,supportError,metrics:r.metrics,rapid}
    }
  
    // ---------- showing ----------
-@@ -198,9 +248,10 @@
+@@ -192,15 +246,17 @@
+   }
+   setPlaying(on: boolean): void {
+     if (on === this.playing) return
++    if(on){this.groundToken='';this.groundFeet.clear();this.groundOptOut.clear();this._groundReport=undefined}
+     this.playing = on
+     if (on && !this.clip.loop && this.frame >= this.clip.length) this.frame = 0
+     if (!on) this.frame = this.wholeFrame
      this.emit('play')
      this.emit('frame')
    }
@@ -350,7 +362,7 @@
      if (f >= this.clip.length) {
        if (this.clip.loop) f %= this.clip.length
        else {
-@@ -217,9 +268,9 @@
+@@ -217,9 +273,9 @@
      if (next !== undefined) this.setFrame(next)
    }
  
@@ -362,7 +374,16 @@
      this.emit('select')
    }
    limbOf(i: number): Limb | undefined { return this.limbs.find((l) => l.end === i || l.middle === i || l.upper === i) }
-@@ -251,7 +302,7 @@
+@@ -228,7 +284,7 @@
+   movable(i: number): boolean {
+     if (i < 0) return false
+     const limb = this.tipLimb(i)
+-    if (limb) return this.ikOn(limb.id) || this.pinOf(limb.id) !== undefined
++    if (limb) return this.groundLocked(limb)||this.ikOn(limb.id) || this.pinOf(limb.id) !== undefined
+     return this.rig.nodes[i]!.parent < 0 || this.rig.human.get('center:hips') === i || !(this.rig.nodes[i]!.object as { isBone?: boolean }).isBone
+   }
+   setTool(t: Tool): void { this.tool = t; this.emit('select') }
+@@ -251,7 +307,7 @@
        const id = trackId(this.rig.nodes[i]!.key, c)
        clip = spread ? M.spreadKey(this.rig, clip, id, f, value, restValue(this.rig, i, c), spread) : C.writeKey(clip, id, f, value, restValue(this.rig, i, c))
      }
@@ -371,22 +392,35 @@
    }
    private spread(f: number): M.Spread | undefined {
      const { mode, fade } = this.reachOf
-@@ -274,6 +325,14 @@
+@@ -274,9 +330,26 @@
      this.write([[i, 'q']], 'Rotate')
    }
    commitMove(i: number): void { this.write([[i, 'p']], 'Move') }
+-
 +  /** Local-axis palm/sole rotation, not IK translation. Position, scale and parents stay unchanged.
 +   * An existing orientation-locked pin retains its position and records its new orientation. */
 +  rotateTipLocal(i:number,axis:'x'|'y'|'z',degrees:number):boolean {
 +    const limb=this.tipLimb(i);if(!limb||limb.kind==='custom'||!Number.isFinite(degrees)||Math.abs(degrees)>180)return false
-+    this.setPlaying(false);this.refresh();const o=this.rig.nodes[i]!.object,d=axis==='x'?new Vector3(1,0,0):axis==='y'?new Vector3(0,1,0):new Vector3(0,0,1)
++    this.setPlaying(false);if(this.groundLocked(limb))this.unlockGround(limb);this.refresh();const o=this.rig.nodes[i]!.object,d=axis==='x'?new Vector3(1,0,0):axis==='y'?new Vector3(0,1,0):new Vector3(0,0,1)
 +    this.setTool('rotate');this.setLocal(i,'q',o.quaternion.clone().normalize().multiply(new Quaternion().setFromAxisAngle(d,degrees*Math.PI/180)).normalize().toArray());return true
 +  }
 +
- 
++
++  /** A local edit mode, deliberately not a clip-wide Pin. A new frame never inherits a floor lock. */
++  private syncGround():void{const token=this.model.rig.root.uuid+'|'+this.clip.id+'|'+this.wholeFrame;if(token!==this.groundToken){this.groundToken=token;this.groundFeet.clear();this.groundOptOut.clear();this._groundReport=undefined}}
++  groundLocked(limb:Limb):boolean{this.syncGround();return this.groundFeet.has(limb.id)}
++  groundDragAllowed(limb:Limb):boolean{this.syncGround();return limb.kind==='leg'&&!this.pinOf(limb.id)&&!this.groundOptOut.has(limb.id)}
++  captureGround(limb:Limb):GroundFootCapture|undefined{this.syncGround();if(limb.kind!=='leg'||this.pinOf(limb.id))return;this.refresh();return captureGroundFoot(this.rig,limb,this.groundFeet)}
++  pullGround(c:GroundFootCapture,to:Vector3):GroundFootResult|undefined{this.syncGround();if(c.rig!==this.rig||this.pinOf(c.selected.id))return;const r=driveGroundFoot(c,to);this._groundReport=r;if(!r.success){this.refresh();this.emit('view');return r}this.groundFeet.add(c.selected.id);let edits=this.groundEdits.get(this.clip.id);if(!edits){edits=new Set();this.groundEdits.set(this.clip.id,edits)}edits.add(c.selected.id);this.groundOptOut.delete(c.selected.id);this.tool='move';this.write(r.changes,'腳掌貼地連動');return r}
++  lockGround(limb:Limb):boolean{this.syncGround();if(limb.kind!=='leg'||this.pinOf(limb.id))return false;if(this.groundFeet.has(limb.id)){this.setTool('move');return true}this.setPlaying(false);const c=this.captureGround(limb);if(!c)return false;return !!this.pullGround(c,c.anchor)?.success}
++  unlockGround(limb:Limb):void{this.syncGround();this.groundFeet.delete(limb.id);this.groundOptOut.add(limb.id);this._groundReport=undefined;this.emit('view')}
    /** Drags a hand or foot. While pinned, this moves the pin itself. */
    moveTip(limb: Limb, at: Vector3, angle?: Quaternion): void {
-@@ -342,9 +401,9 @@
++    if(this.groundLocked(limb)){const c=this.captureGround(limb);if(c)this.pullGround(c,at);return}
+     const pin = this.pinOf(limb.id)
+     if (pin) {
+       this.setClip(C.updatePin(this.clip, pin.id, { pos: at.toArray() }), 'Move pin')
+@@ -342,9 +415,9 @@
      const f = this.wholeFrame
      let clip = this.clip
      for (const [i, c] of this.withMoves(onlySelected ? [this.selected] : this.bodyBones())) clip = C.writeKey(clip, trackId(this.rig.nodes[i]!.key, c), f, readChannel(this.rig, i, c), restValue(this.rig, i, c))
@@ -399,7 +433,7 @@
    }
    copyPose(): void {
      this.refresh()
-@@ -400,6 +459,8 @@
+@@ -400,6 +473,8 @@
    }
  
    // ---------- poses from pictures ----------
@@ -408,7 +442,7 @@
  
    /** Pulls a point of the trunk or head to a place: the hips move, the spine bends, the head looks. */
    pullPoint(name: PointName, to: Vector3): void {
-@@ -855,7 +916,7 @@
+@@ -855,7 +930,7 @@
    async openModel(name: string, data: ArrayBuffer, renderer: WebGLRenderer): Promise<void> {
      this.openLoaded(await loadModel({ name, data }, renderer))
    }
@@ -417,7 +451,7 @@
    useMannequin(): void { this.useModel(mannequinModel()) }
    /** The ninja that comes with the app, with her sword and a few animations to start from. */
    async useNinja(renderer: WebGLRenderer): Promise<void> {
-@@ -880,6 +941,7 @@
+@@ -880,6 +955,7 @@
        customTips: state?.customTips ?? [],
        props: state?.props.filter((p) => model.rig.byKey.has(p.bone)) ?? [],
      }
@@ -425,7 +459,7 @@
      this.past = []
      this.future = []
      this.pending.clear()
-@@ -890,7 +952,10 @@
+@@ -890,7 +966,10 @@
      this.dirty = false
      this.emit('model')
    }
@@ -792,7 +826,12 @@
 +}
 --- a/src/app/viewport.ts
 +++ b/src/app/viewport.ts
-@@ -5,6 +5,7 @@
+@@ -1,3 +1,4 @@
++import type {GroundFootCapture} from '../core/ground-foot'
+ import {
+   AmbientLight, Box3, Color, DirectionalLight, GridHelper, HemisphereLight, Mesh, MeshBasicMaterial, Object3D, OrthographicCamera, PCFShadowMap, PerspectiveCamera, Plane,
+   PlaneGeometry, Quaternion, Raycaster, Scene, ShadowMaterial, SkinnedMesh, Vector2, Vector3, WebGLRenderer, type Material,
+@@ -5,6 +6,7 @@
  import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
  import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
  import { clone as cloneRig } from 'three/examples/jsm/utils/SkeletonUtils.js'
@@ -800,7 +839,7 @@
  import { keyFrames } from '../core/clip'
  import { setWorldRot, worldPos, worldRot } from '../core/ik'
  import { bodyMarks, POINTS, skeletonOf, viewAxes, type Fit, type PointName, type Size, type Skeleton } from '../core/openpose'
-@@ -13,6 +14,8 @@
+@@ -13,6 +15,8 @@
  import { colorOf, drawSkeleton, newCanvas } from './bones'
  import { css, fitCanvas, h } from './dom'
  import type { Editor } from './editor'
@@ -809,15 +848,16 @@
  
  export type Look = 'front' | 'back' | 'left' | 'right' | 'top' | 'three-quarter' | 'keep'
  
-@@ -20,6 +23,7 @@
+@@ -20,6 +24,8 @@
  const JOINT = 9
  
  type Grab =
++  | { kind:'ground'; limb:Limb; capture:GroundFootCapture; plane:Plane; offset:Vector3 }
 +  | { kind:'center'; control:CenterKind; capture:CenterCapture; plane:Plane; offset:Vector3 }
    | { kind: 'tip'; limb: Limb; plane: Plane; offset: Vector3; angle: Quaternion }
    | { kind: 'swivel'; limb: Limb }
    /** A coloured dot that is not a hand, foot, knee or elbow. */
-@@ -28,6 +32,11 @@
+@@ -28,6 +34,11 @@
  export class Viewport {
    readonly renderer: WebGLRenderer
    private readonly scene = new Scene()
@@ -829,7 +869,7 @@
    private readonly camera = new PerspectiveCamera(35, 1, 0.01, 100)
    private readonly orbit: OrbitControls
    private readonly gizmo: TransformControls
-@@ -41,6 +50,7 @@
+@@ -41,6 +52,7 @@
    private shown: Object3D | undefined
    private ghosts: { root: Object3D; nodes: Object3D[]; frame: number }[] = []
    private trail: Vector3[] = []
@@ -837,7 +877,7 @@
    private hover = -1
    private hoverPoint: PointName | undefined
    private press: { x: number; y: number; grab?: Grab; moved: boolean } | undefined
-@@ -145,6 +155,8 @@
+@@ -145,6 +157,8 @@
    }
  
    look(from: Look): void {
@@ -846,7 +886,7 @@
      const { rig } = this.ed
      const box = new Box3()
      for (const n of rig.nodes) box.expandByPoint(worldPos(n.object))
-@@ -154,12 +166,21 @@
+@@ -154,12 +168,21 @@
    }
    /** Brings the camera close to one bone, from where it already looks. */
    lookAt(bone: number): void {
@@ -868,7 +908,7 @@
    }
    private aimAt(center: Vector3, size: number, from: Look): void {
      const { rig } = this.ed
-@@ -343,6 +364,8 @@
+@@ -343,6 +366,8 @@
      this.stale = false
      this.keepUp(this.ed.view.follow)
      for (const m of this.ed.rig.meshes) m.visible = this.ed.view.mesh
@@ -877,7 +917,15 @@
      this.renderer.render(this.scene, this.camera)
      this.drawOverlay()
    }
-@@ -429,6 +452,8 @@
+@@ -357,6 +382,7 @@
+       this.gizmo.detach()
+       return
+     }
++    const selectedLimb=ed.tipLimb(ed.selected);if(selectedLimb&&ed.groundLocked(selectedLimb)){this.gizmo.detach();return}
+     const o = ed.rig.nodes[ed.selected]!.object
+     const mode = ed.tool === 'move' && ed.movable(ed.selected) ? 'translate' : 'rotate'
+     this.proxy.position.copy(worldPos(o))
+@@ -429,6 +455,8 @@
      }
      return best
    }
@@ -886,7 +934,7 @@
    private hit(x: number, y: number): number {
      if (!this.ed.view.bones || this.ed.view.skeleton) return -1
      let best = -1
-@@ -458,6 +483,8 @@
+@@ -458,6 +486,8 @@
      const { ed } = this
      const { x, y } = this.aim(e)
      this.press = { x, y, moved: false }
@@ -895,16 +943,16 @@
      if (this.gizmo.dragging || this.gizmo.axis) {
        delete this.press
        return
-@@ -473,7 +500,7 @@
+@@ -473,7 +503,7 @@
      }
      if (i < 0 && !this.press.grab) return
      const limb = joint === 'elbow' || joint === 'knee' ? undefined : ed.tipLimb(i)
 -    if (this.press.grab) { /* a dot of the trunk or head */ } else if (limb && (joined || ed.movable(i))) {
-+    if (this.press.grab) { /* a dot of the trunk or head */ } else if (limb && (joined || ed.movable(i)) && !(ed.selected===i&&ed.tool==='rotate')) {
++    if(this.press.grab){ /* a dot of the trunk or head */ }else if(limb?.kind==='leg'&&!this.vfxStudio?.isOpen&&!document.body.classList.contains('advanced-ui')&&ed.groundDragAllowed(limb)){const capture=ed.captureGround(limb);if(capture){const at=capture.anchor,plane=new Plane().setFromNormalAndCoplanarPoint(new Vector3(0,1,0),at),hit=this.ray.ray.intersectPlane(plane,new Vector3())??at;this.press.grab={kind:'ground',limb,capture,plane,offset:at.clone().sub(hit)}}}else if (limb && (joined || ed.movable(i)) && !(ed.selected===i&&ed.tool==='rotate')) {
        const at = worldPos(ed.rig.nodes[i]!.object)
        const plane = new Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new Vector3()), at)
        const hit = this.ray.ray.intersectPlane(plane, new Vector3()) ?? at
-@@ -493,6 +520,7 @@
+@@ -493,6 +523,7 @@
      const { x, y } = this.aim(e)
      const p = this.press
      if (!p) {
@@ -912,30 +960,31 @@
        const point = this.gizmo.axis ? undefined : this.hitPoint(x, y)
        const i = this.gizmo.axis || point ? -1 : this.hit(x, y)
        if (i !== this.hover || point !== this.hoverPoint) {
-@@ -508,11 +536,12 @@
+@@ -508,11 +539,13 @@
      if (!p.moved) {
        p.moved = true
        if (p.grab) {
 -        ed.select(p.grab.kind === 'point' ? -1 : p.grab.kind === 'tip' ? p.grab.limb.end : p.grab.limb.middle)
-+        ed.select(p.grab.kind==='center' ? centerBone(ed.rig,p.grab.control)??-1 : p.grab.kind === 'point' ? -1 : p.grab.kind === 'tip' ? p.grab.limb.end : p.grab.limb.middle)
++        ed.select(p.grab.kind==='center' ? centerBone(ed.rig,p.grab.control)??-1 : p.grab.kind === 'point' ? -1 : p.grab.kind === 'tip'||p.grab.kind==='ground' ? p.grab.limb.end : p.grab.limb.middle)
          ed.setPlaying(false)
 -        ed.beginDrag(p.grab.kind === 'point' ? `Move ${p.grab.name.replace('_', ' ')}` : p.grab.kind === 'tip' ? `Move ${p.grab.limb.label.toLowerCase()}` : 'Swing joint')
-+        ed.beginDrag(p.grab.kind==='center'?'全身連動控制':p.grab.kind === 'point' ? `Move ${p.grab.name.replace('_', ' ')}` : p.grab.kind === 'tip' ? `Move ${p.grab.limb.label.toLowerCase()}` : 'Swing joint')
++        ed.beginDrag(p.grab.kind==='center'?'全身連動控制':p.grab.kind === 'point' ? `Move ${p.grab.name.replace('_', ' ')}` : p.grab.kind==='ground'?'腳掌貼地連動':p.grab.kind === 'tip' ? `Move ${p.grab.limb.label.toLowerCase()}` : 'Swing joint')
        }
      }
 +    if(p.grab?.kind==='center'){const hit=this.ray.ray.intersectPlane(p.grab.plane,new Vector3());if(hit)ed.pullCenter(p.grab.capture,hit.add(p.grab.offset));return}
++    if(p.grab?.kind==='ground'){const g=p.grab,ray=this.ray.ray,hit=Math.abs(ray.direction.y)>.04?ray.intersectPlane(g.plane,new Vector3()):null;if(hit){ed.pullGround(g.capture,hit.add(g.offset));return}const right=new Vector3().setFromMatrixColumn(this.camera.matrixWorld,0).setY(0).normalize(),forward=new Vector3().crossVectors(new Vector3(0,1,0),right).normalize(),units=Math.max(.001,this.camera.position.distanceTo(g.capture.anchor)*2*Math.tan(this.camera.fov*Math.PI/360)/Math.max(1,this.canvas.clientHeight));ed.pullGround(g.capture,g.capture.anchor.clone().addScaledVector(right,(x-p.x)*units).addScaledVector(forward,(y-p.y)*units));return}
      if (p.grab?.kind === 'tip') {
        const hit = this.ray.ray.intersectPlane(p.grab.plane, new Vector3())
        if (hit) ed.moveTip(p.grab.limb, hit.add(p.grab.offset), p.grab.angle)
-@@ -554,13 +583,14 @@
+@@ -554,13 +587,14 @@
      }
      if (e.type === 'pointercancel') return
      const { x, y } = this.aim(e)
 -    const i = this.hit(x, y)
 -    this.ed.select(i >= 0 ? i : this.pickMesh())
 +    const central=this.hitCenter(x,y);if(central){const i=centerBone(this.ed.rig,central.kind)??-1;this.ed.select(i);this.vfxStudio?.selectPartFromBone(i);return}
-+    const i = p.grab?.kind==='tip'?p.grab.limb.end:this.hit(x, y)
-+    const picked=i >= 0 ? i : this.pickMesh();this.ed.select(picked,true);this.vfxStudio?.selectPartFromBone(picked)
++    const i = p.grab?.kind==='tip'||p.grab?.kind==='ground'?p.grab.limb.end:this.hit(x, y)
++    const picked=i >= 0 ? i : this.pickMesh();this.ed.select(picked,true);if(this.vfxStudio?.isOpen){this.vfxStudio.selectPartFromBone(picked);return}const limb=this.ed.tipLimb(picked);if(limb?.kind==='leg'&&!document.body.classList.contains('advanced-ui'))this.ed.lockGround(limb)
    }
    /** Clicking the body selects the bone that moves that spot the most. */
    private pickMesh(): number {
@@ -945,7 +994,7 @@
      for (const m of rig.meshes) m.boundingSphere = null
      const hit = this.ray.intersectObjects(rig.meshes as SkinnedMesh[], false)[0]
      if (!hit?.face) return -1
-@@ -727,7 +757,8 @@
+@@ -727,7 +761,8 @@
        }
      }
      ctx.globalAlpha = 1
@@ -1553,6 +1602,83 @@
 +    tracks[issue.id]=setKey(old,frame,blendValue(val,issue.midpoint,weight,issue.channel==='q'));changed=true
 +  }
 +  return changed?{...clip,tracks}:clip
++}
+--- /dev/null
++++ b/src/core/ground-foot.ts
+@@ -0,0 +1,74 @@
++import {Quaternion,Vector3,type SkinnedMesh} from 'three'
++import type {Rig,Limb} from './rig'
++import {trackId,type Clip,type Track,type Channel} from './types'
++import {reach,applyPose,readChannel} from './pose'
++import {worldPos,worldRot,setWorldRot} from './ik'
++import {sampleTrack} from './curve'
++type Vertex={mesh:SkinnedMesh;index:number}
++const vertexCache=new WeakMap<Rig,Map<string,Vertex[]>>()
++/** Foot and toe weighted actual vertices, not a guessed ankle height. */
++function vertices(rig:Rig,limb:Limb):Vertex[]{
++ let cache=vertexCache.get(rig);if(!cache){cache=new Map();vertexCache.set(rig,cache)}const old=cache.get(limb.id);if(old)return old
++ const foot=new Set(rig.nodes.filter((_,i)=>{for(let j=i;j>=0;j=rig.nodes[j]!.parent)if(j===limb.end)return true;return false}).map(n=>n.object)),out:Vertex[]=[]
++ for(const mesh of rig.meshes){const idx=mesh.geometry.attributes.skinIndex,w=mesh.geometry.attributes.skinWeight;if(!idx||!w)continue;const bones=mesh.skeleton.bones.map(b=>foot.has(b));for(let j=0;j<idx.count;j++){let weight=0;for(let k=0;k<4;k++)if(bones[idx.getComponent(j,k)])weight+=w.getComponent(j,k);if(weight>=.7)out.push({mesh,index:j})}}
++ cache.set(limb.id,out);return out
++}
++export function measureFootSole(rig:Rig,limb:Limb):{y:number;vertices:number}{
++ const points=vertices(rig,limb),v=new Vector3();rig.root.updateMatrixWorld(true);for(const mesh of new Set(points.map(p=>p.mesh)))mesh.skeleton.update()
++ let y=Infinity;for(const point of points){point.mesh.getVertexPosition(point.index,v);point.mesh.localToWorld(v);y=Math.min(y,v.y)}
++ if(!Number.isFinite(y)){const ankle=worldPos(rig.nodes[limb.end]!.object);y=ankle.y-rig.nodes[limb.end]!.restWorldP.y}
++ return{y,vertices:points.length}
++}
++interface LegPose{limb:Limb;at:Vector3;q:Quaternion;hip:Vector3;upper:number;lower:number;ground:boolean}
++export interface GroundFootCapture{rig:Rig;selected:Limb;hips:number;pose:{p:Vector3;q:Quaternion}[];legs:LegPose[];anchor:Vector3;targetY:number;flat:Quaternion;floor:number;sampleCount:number}
++const UP=new Vector3(0,1,0)
++const restore=(c:GroundFootCapture)=>{c.rig.nodes.forEach((n,i)=>{n.object.position.copy(c.pose[i]!.p);n.object.quaternion.copy(c.pose[i]!.q)});c.rig.root.updateMatrixWorld(true)}
++/** Measure a level, yaw-preserving foot against the actual model floor; temporary pose only. */
++export function captureGroundFoot(rig:Rig,limb:Limb,locked:ReadonlySet<string>=new Set(),floor=0):GroundFootCapture|undefined{
++ const hips=rig.human.get('center:hips');if(hips===undefined||limb.kind!=='leg')return
++ const legs=rig.limbs.filter(l=>l.kind==='leg').map(l=>{const a=worldPos(rig.nodes[l.upper]!.object),b=worldPos(rig.nodes[l.middle]!.object),at=worldPos(rig.nodes[l.end]!.object);return{limb:l,at,q:worldRot(rig.nodes[l.end]!.object),hip:a,upper:a.distanceTo(b),lower:b.distanceTo(at),ground:locked.has(l.id)}})
++ const selected=legs.find(l=>l.limb.id===limb.id);if(!selected||legs.length<2)return
++ const pose=rig.nodes.map(n=>({p:n.object.position.clone(),q:n.object.quaternion.clone()})),o=rig.nodes[limb.end]!.object,rest=rig.nodes[limb.end]!.restWorldQ.clone().normalize(),f=rig.forward.clone().setY(0).normalize(),d=f.clone().applyQuaternion(selected.q.clone().multiply(rest.clone().invert())).setY(0).normalize(),yaw=d.lengthSq()>1e-8&&f.lengthSq()>1e-8?Math.atan2(new Vector3().crossVectors(f,d).dot(UP),f.dot(d)):0,flat=new Quaternion().setFromAxisAngle(UP,yaw).multiply(rest),anchor=selected.at.clone()
++ setWorldRot(o,flat);const measured=measureFootSole(rig,limb),targetY=anchor.y+floor+Math.max(.0003,rig.height*.0004)-measured.y
++ const c={rig,selected:limb,hips,pose,legs,anchor,targetY,flat,floor,sampleCount:measured.vertices};restore(c);return c
++}
++export interface GroundFootResult{changes:[number,Channel][];limited:boolean;sole:number;vertices:number;supportError:number;target:Vector3;actual:Vector3;success:boolean}
++/** Horizontal IK, with small pelvis compensation and a fixed other ankle.
++ * Geometry controls feasibility; never scales or translates leg bones. */
++export function driveGroundFoot(c:GroundFootCapture,requested:Vector3):GroundFootResult{
++ const {rig,selected}=c,h=rig.height,selectedPose=c.legs.find(l=>l.limb.id===selected.id)!,other=c.legs.filter(l=>l.limb.id!==selected.id),floorClear=Math.max(.0003,h*.0004),raw=requested.clone().sub(c.anchor).setY(0),delta=raw.clone().clampLength(0,h*.45),requestedAt=c.anchor.clone().add(delta).setY(c.targetY)
++ const invalid=():GroundFootResult=>({changes:[],limited:true,sole:measureFootSole(rig,selected).y,vertices:c.sampleCount,supportError:0,target:requestedAt,actual:worldPos(rig.nodes[selected.end]!.object),success:false})
++ if(![requested.x,requested.y,requested.z].every(Number.isFinite)||h<=0)return invalid()
++ const shifts=(at:Vector3)=>{const movement=at.clone().sub(c.anchor).setY(0),candidates:{v:Vector3;score:number}[]=[];for(const k of [.22,0,.12,.35,.5,.65])for(const y of [0,-.018,-.04,-.065,-.09,-.12,-.15]){const v=movement.clone().multiplyScalar(k).setY(y*h);const ok=c.legs.every(l=>{const t=l===selectedPose?at:l.at,n=l.hip.clone().add(v).distanceTo(t),lo=Math.sqrt(Math.max(0,l.upper*l.upper+l.lower*l.lower-2*l.upper*l.lower*Math.cos(18*Math.PI/180))),hi=Math.sqrt(Math.max(0,l.upper*l.upper+l.lower*l.lower-2*l.upper*l.lower*Math.cos(177.7*Math.PI/180)));return n>=lo&&n<=hi+h*.0002});if(ok)candidates.push({v,score:Math.abs(k-.22)*movement.length()+Math.abs(v.y)*1.12})}return candidates.sort((a,b)=>a.score-b.score)[0]?.v}
++ let at=requestedAt.clone(),shift=shifts(at),limited=raw.length()>delta.length()+1e-7
++ if(!shift){limited=true;for(let i=15;i>=0&&!shift;i--){at=c.anchor.clone().addScaledVector(delta,i/16).setY(c.targetY);shift=shifts(at)}}
++ if(!shift){restore(c);return invalid()}
++ const place=(target:Vector3,bodyShift:Vector3)=>{restore(c);const pelvis=rig.nodes[c.hips]!.object,wp=worldPos(pelvis).add(bodyShift);pelvis.position.copy(pelvis.parent?pelvis.parent.worldToLocal(wp):wp);rig.root.updateMatrixWorld(true);let ok=reach(rig,selected,target,c.flat);for(const l of other)ok=reach(rig,l.limb,l.at,l.q)&&ok;rig.root.updateMatrixWorld(true);return ok}
++ let ok=place(at,shift),sole=measureFootSole(rig,selected)
++ // Correct tiny sole residual due to skin blending while preserving horizontal target.
++ for(let i=0;i<3&&Math.abs(sole.y-c.floor-floorClear)>h*.0003;i++){const corrected=at.clone().setY(at.y+c.floor+floorClear-sole.y),s=shifts(corrected);if(!s){limited=true;break}at=corrected;shift=s;ok=place(at,shift);sole=measureFootSole(rig,selected)}
++ const actual=worldPos(rig.nodes[selected.end]!.object),supportError=Math.max(0,...other.map(l=>worldPos(rig.nodes[l.limb.end]!.object).distanceTo(l.at))),maxError=actual.distanceTo(at),soleError=Math.abs(sole.y-c.floor-floorClear)
++ if(!ok||supportError>h*.005||maxError>h*.005||soleError>h*.006){restore(c);return invalid()}
++ const changes:[number,Channel][]=[];if(rig.nodes[c.hips]!.object.position.distanceTo(c.pose[c.hips]!.p)>1e-9)changes.push([c.hips,'p'])
++ for(const l of c.legs)for(const i of [l.limb.upper,l.limb.middle,l.limb.end])changes.push([i,'q'])
++ return{changes,limited,sole:sole.y,vertices:sole.vertices,supportError,target:at,actual,success:true}
++}
++
++/** Prevent tiny newly introduced sole penetration on originally low-contact frames
++ * adjacent to an edited ground key. Never flatten lifted poses or change hard keys.
++ * A leg-only vertical IK correction leaves pelvis and the other foot untouched. */
++export function protectGroundInterpolation(rig:Rig,base:Clip,clip:Clip,legs:ReadonlySet<string>,protectedFrames:ReadonlySet<number>):{clip:Clip;corrected:number;missed:number}{
++ const targets=rig.limbs.filter(l=>l.kind==='leg'&&legs.has(l.id)&&!clip.pins.some(p=>p.limb===l.id)),tracks:Record<string,Track>={...clip.tracks};if(!targets.length||clip.length!==base.length||clip.fps!==base.fps)return{clip,corrected:0,missed:0}
++ const originals=targets.map(()=>[] as number[]);for(let f=0;f<=clip.length;f++){applyPose(rig,base,f);targets.forEach((l,i)=>originals[i]!.push(measureFootSole(rig,l).y))}
++ const out=new Map<number,{f:number;v:number[];e:'linear'}[]>(),changed=new Set<number>();for(const l of targets)for(const i of [l.upper,l.middle,l.end])out.set(i,[])
++ let corrected=0,missed=0;const clear=Math.max(.0003,rig.height*.0004)
++ for(let f=0;f<=clip.length;f++){
++  applyPose(rig,clip,f);let touched=false
++  targets.forEach((l,k)=>{const old=originals[k]![f]!,floor=Math.min(old,clear),sole=measureFootSole(rig,l).y;if(!protectedFrames.has(f)&&old<rig.height*.03&&sole<floor-rig.height*.00012){const o=rig.nodes[l.end]!.object,at=worldPos(o),q=worldRot(o),before=[l.upper,l.middle,l.end].map(i=>rig.nodes[i]!.object.quaternion.clone());let ok=true,y=sole
++   for(let pass=0;pass<3&&y<floor-rig.height*.00012;pass++){at.y+=floor-y;ok=reach(rig,l,at,q)&&ok;y=measureFootSole(rig,l).y}
++   if(!ok||y<floor-rig.height*.003||worldPos(o).distanceTo(at)>rig.height*.003){[l.upper,l.middle,l.end].forEach((i,j)=>rig.nodes[i]!.object.quaternion.copy(before[j]!));rig.root.updateMatrixWorld(true);missed++}else{[l.upper,l.middle,l.end].forEach(i=>changed.add(i));touched=true}}
++   for(const i of [l.upper,l.middle,l.end]){const id=trackId(rig.nodes[i]!.key,'q'),v=protectedFrames.has(f)&&tracks[id]?.length?sampleTrack(tracks[id]!,f,true):readChannel(rig,i,'q');out.get(i)!.push({f,v:[...v],e:'linear'})}
++  });if(touched)corrected++
++ }
++ if(!changed.size)return{clip,corrected,missed};for(const i of changed)tracks[trackId(rig.nodes[i]!.key,'q')]=out.get(i)!;return{clip:{...clip,tracks},corrected,missed}
 +}
 --- a/src/core/project.ts
 +++ b/src/core/project.ts
@@ -2169,6 +2295,18 @@
 + it('沒有修正候選時不會修改任何內容',()=>expect(softenFrame(clip,1,[])).toBe(clip))
 + it('修正後突變幅度降低',()=>{const next=softenFrame(clip,1,inspectFrame(clip,1,1.7));expect(inspectFrame(next,1,1.7)[0]?.deviation??0).toBeLessThan(inspectFrame(clip,1,1.7)[0]!.deviation)})
 +})
+--- /dev/null
++++ b/test/ground-foot-v9.test.ts
+@@ -0,0 +1,9 @@
++import {expect,it} from 'vitest'
++import {Vector3} from 'three'
++import {Editor} from '../src/app/editor'
++import {captureGroundFoot,driveGroundFoot,measureFootSole} from '../src/core/ground-foot'
++import {worldPos,worldRot} from '../src/core/ik'
++const setup=()=>{const ed=new Editor();ed.on(e=>{if(e==='doc'||e==='frame'||e==='model')ed.refresh()});ed.setClip({...ed.clip,pins:[]},'unfixed mannequin fixture');ed.setFrame(Math.min(10,ed.clip.length));ed.autoKey=false;ed.refresh();return ed}
++it('actual editor floor lock/continuous horizontal drag preserves other ankle and leg segment lengths',()=>{for(const side of ['left','right']){const ed=setup(),r=ed.rig,l=r.limbs.find(l=>l.kind==='leg'&&l.side===side)!,other=r.limbs.find(l=>l.kind==='leg'&&l.side!==side)!,at=(i:number)=>worldPos(r.nodes[i]!.object),support=at(other.end),q=worldRot(r.nodes[other.end]!.object),lens=[at(l.upper).distanceTo(at(l.middle)),at(l.middle).distanceTo(at(l.end))];expect(ed.lockGround(l)).toBe(true);expect(ed.groundLocked(l)).toBe(true);const c=ed.captureGround(l)!;const dir=r.leftward.clone().multiplyScalar(side==='left'?1:-1);for(const n of [.02,.04,.07]){const target=c.anchor.clone().addScaledVector(dir,n*r.height).add(new Vector3(0,.9,0)),x=ed.pullGround(c,target)!;expect(x.success).toBe(true);expect(at(l.end).distanceTo(x.actual)).toBeLessThan(1e-6);expect(measureFootSole(r,l).y).toBeLessThan(r.height*.006);expect(Math.abs(at(l.upper).distanceTo(at(l.middle))-lens[0]!)).toBeLessThan(1e-6);expect(Math.abs(at(l.middle).distanceTo(at(l.end))-lens[1]!)).toBeLessThan(1e-6);expect(at(other.end).distanceTo(support)).toBeLessThan(r.height*.005);expect(worldRot(r.nodes[other.end]!.object).angleTo(q)).toBeLessThan(1e-6)}expect(ed.unkeyed).toBeGreaterThan(0);expect(ed.savePendingFrame()).toBeGreaterThan(0);ed.unlockGround(l);expect(ed.groundLocked(l)).toBe(false);ed.setFrame(ed.wholeFrame+1);expect(ed.groundLocked(l)).toBe(false)}})
++it('independent two-foot locks and extreme displacement is clamped, explicit permanent pins are not overwritten',()=>{const ed=setup(),r=ed.rig,[left,right]=r.limbs.filter(l=>l.kind==='leg');expect(ed.lockGround(left!)).toBe(true);expect(ed.lockGround(right!)).toBe(true);expect(ed.groundLocked(left!)).toBe(true);const c=ed.captureGround(right!)!,out=ed.pullGround(c,c.anchor.clone().add(new Vector3(100,100,100)))!;expect(out.limited).toBe(true);expect(out.actual.distanceTo(c.anchor)).toBeLessThan(r.height*.5);expect(ed.groundLocked(left!)).toBe(true);ed.unlockGround(right!);expect(ed.groundLocked(left!)).toBe(true);ed.togglePin(right!);expect(ed.lockGround(right!)).toBe(false)})
++it('core rejects non-finite targets and does not mutate pose for invalid input',()=>{const ed=setup(),l=ed.rig.limbs.find(l=>l.kind==='leg')!,c=captureGroundFoot(ed.rig,l)!;const at=worldPos(ed.rig.nodes[l.end]!.object),r=driveGroundFoot(c,new Vector3(NaN,0,0));expect(r.success).toBe(false);expect(worldPos(ed.rig.nodes[l.end]!.object).distanceTo(at)).toBeLessThan(1e-8)})
 --- /dev/null
 +++ b/test/simple-keys-v7.test.ts
 @@ -0,0 +1,13 @@
