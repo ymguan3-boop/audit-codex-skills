@@ -82,7 +82,7 @@
 --- /dev/null
 +++ b/src/app/compact-editor.ts
 @@ -0,0 +1,99 @@
-+import { simpleKeyFrames,PLAYBACK_RATES } from '../core/simple-keys'
++import { simpleKeyFrames,PLAYBACK_RATES,boundedSimpleKeys } from '../core/simple-keys'
 +import { sendToGame } from './game-sync'
 +import { h, toast } from './dom'
 +import { inspectFrame, type FrameIssue } from '../core/frame-review'
@@ -106,7 +106,7 @@
 +  }
 +  const closeTools=button('返回角色',()=>panel('scene'))
 +  const selectView=h('select',{'aria-label':'視角',onchange:()=>{const v=selectView.value as 'front'|'left'|'back'|'top'|'keep';view.look(v)}},...([['keep','完整角色'],['front','正面'],['left','側面'],['back','背面'],['top','俯視']] as const).map(([v,t])=>h('option',{value:v},t)))
-+  const toggleAdvanced=(on:boolean)=>{document.body.classList.toggle('advanced-ui',on);refresh();if(!on)panel('scene');top.scrollTop=0;window.dispatchEvent(new Event('resize'));requestAnimationFrame(()=>view.look('keep'))}
++  const toggleAdvanced=(on:boolean)=>{document.body.classList.toggle('advanced-ui',on);refresh();if(!on){ed.autoKey=false;ed.reachOf={...ed.reachOf,mode:'frame'};panel('scene')};top.scrollTop=0;window.dispatchEvent(new Event('resize'));requestAnimationFrame(()=>view.look('keep'))}
 +  const returnSimple=button('← 返回簡易模式',()=>toggleAdvanced(false),'return-simple primary');top.prepend(returnSimple)
 +  const advanced=button('其他工具',()=>toggleAdvanced(true))
 +  const joint=h('select',{'aria-label':'全身關節',onchange:()=>{const index=Number(joint.value);if(index<0)return;ed.setPlaying(false);ed.setView({bones:true});ed.select(index);ed.setTool('rotate');notice.textContent='已選取 '+joint.selectedOptions[0]?.textContent+'，拖曳旋轉環，或開啟調姿輸入角度。'}})
@@ -124,7 +124,7 @@
 +  const simple=()=>!document.body.classList.contains('advanced-ui')
 +  const sourceClips=new Map(ed.clips.map(c=>[c.id,c]))
 +  const indexes=new Map<string,{source:typeof ed.clip;frames:number[]}>()
-+  const keys=()=>{const c=ed.clip,original=sourceClips.get(c.id),old=indexes.get(c.id),source=original?.length===c.length&&original.fps===c.fps?original:old?.source.length===c.length&&old.source.fps===c.fps?old.source:c;let frames=old?.source===source?old.frames:undefined;if(!frames){frames=simpleKeyFrames(source,ed.rig);indexes.set(c.id,{source,frames});ed.refresh()}return [...new Set([...frames,...ed.manualAnchorFrames])].filter(x=>x<=c.length).sort((a,b)=>a-b)}
++  const keys=()=>{const c=ed.clip,original=sourceClips.get(c.id),old=indexes.get(c.id),source=original?.length===c.length&&original.fps===c.fps?original:old?.source.length===c.length&&old.source.fps===c.fps?old.source:c;let frames=old?.source===source?old.frames:undefined;if(!frames){frames=simpleKeyFrames(source,ed.rig);indexes.set(c.id,{source,frames});ed.refresh()}return boundedSimpleKeys(frames,ed.manualAnchorFrames,c.length)}
 +  const nearest=(f:number)=>keys().reduce((a,b)=>Math.abs(f-b)<Math.abs(f-a)?b:a,0)
 +  const go=(f:number,exact=false)=>{if(!Number.isFinite(f))return;if(!leave()){refresh();return}ed.setFrame(simple()&&!exact?nearest(f):Math.round(f));refresh()}
 +  frame.addEventListener('change',()=>go(Number(frame.value)));slider.addEventListener('input',()=>go(simple()?keys()[Number(slider.value)]??0:Number(slider.value)))
@@ -689,10 +689,11 @@
      ctx.fillStyle = c.line
 --- /dev/null
 +++ b/src/app/vfx-studio.ts
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,100 @@
++import {boneForPart,partForBone,partEffect,suggestPartRange,estimateContact,rangeDemo,PART_LABELS,type VfxPart,type VfxRange} from '../core/vfx-part'
 +import { PLAYBACK_RATES } from '../core/simple-keys'
 +import { VfxPreview } from '../core/vfx-preview'
-+import { effectsOf, emptyVfx, makeVfx, makeVfxPreset, recommendVfx, VFX_PRESETS, parseVfx, putEffects, readVfx, validateVfx, VFX_KINDS, VFX_LABELS, VFX_MAX_BYTES, writeVfx, type VfxDocument, type VfxEffect, type VfxDemo, type VfxPresetId, type VfxKind, type VfxStorage, type VfxVec } from '../core/vfx-config'
++import { effectsOf, mutedVfx,muteVfx,visibleVfx,emptyVfx, makeVfx, makeVfxPreset, recommendVfx, VFX_PRESETS, parseVfx, putEffects, readVfx, validateVfx, VFX_KINDS, VFX_LABELS, VFX_MAX_BYTES, writeVfx, type VfxDocument, type VfxEffect, type VfxDemo, type VfxPresetId, type VfxKind, type VfxStorage, type VfxVec } from '../core/vfx-config'
 +import type { Rig } from '../core/rig'
 +import { newId } from '../core/types'
 +import type { Clip } from '../core/types'
@@ -705,9 +706,9 @@
 +const bar=(...children:HTMLElement[])=>{const el=element('div');el.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:6px 0';el.append(...children);return el}
 +const failure=(err:unknown)=>err instanceof Error?err.message:String(err)
 +export class VfxStudio {
-+ readonly root=element('div');readonly preview=new VfxPreview();readonly panel=element('section');private readonly body=element('div');private readonly state=element('p');private readonly status=element('p');private readonly launch:HTMLButtonElement;private doc:VfxDocument=emptyVfx();private storage?:VfxStorage;private picked='';private visible=false;private clipId='';private kind:VfxKind='burst';private currentRig?:Rig;private lastFrame=0;private partIndex=-2;private description='';private moveType='依招式名稱';private examplesOpen=true;private allExamplesOpen=false;private cameraRequest?:'demo'|'actor';private readonly fitLaunch=button('示範全景',()=>this.requestCamera('demo'))
++ readonly root=element('div');readonly preview=new VfxPreview();readonly panel=element('section');private readonly body=element('div');private readonly state=element('p');private readonly status=element('p');private readonly launch:HTMLButtonElement;private doc:VfxDocument=emptyVfx();private storage?:VfxStorage;private picked='';private partChoice?:VfxPart;private range:VfxRange='near';private visible=false;private clipId='';private kind:VfxKind='burst';private currentRig?:Rig;private lastFrame=0;private partIndex=-2;private description='';private moveType='依招式名稱';private examplesOpen=true;private allExamplesOpen=false;private cameraRequest?:'demo'|'actor';private readonly fitLaunch=button('示範全景',()=>this.requestCamera('demo'));private readonly muteLaunch=button('取消本招特效',()=>this.toggleMute())
 + constructor(private readonly ed:Editor,private readonly redraw:()=>void=()=>{}){
-+  this.root.className='vfx-studio';this.root.style.display='inline-flex';this.launch=button('3D 特效',()=>this.open(!this.visible));this.launch.setAttribute('aria-expanded','false');this.launch.title='新增、調整及逐幀預覽招式的3D特效';this.fitLaunch.hidden=true;this.fitLaunch.setAttribute('aria-label','示範全景');this.root.append(this.launch,this.fitLaunch,this.panel);this.panel.setAttribute('role','region');this.panel.setAttribute('aria-label','3D特效工作室');this.panel.className='vfx-studio-panel';this.panel.hidden=true;document.querySelector('main')!.append(this.panel);this.panel.append(bar(element('strong','3D 特效工作室'),button('收折設定／關閉',()=>this.open(false))),this.state,this.body,this.status);this.state.style.cssText='font-size:12px;line-height:1.5;margin:4px 0';this.status.style.cssText='font-size:12px;line-height:1.4;overflow-wrap:anywhere;margin:6px 0';this.status.setAttribute('role','status');
++  this.root.className='vfx-studio';this.root.style.display='inline-flex';this.launch=button('3D 特效',()=>this.open(!this.visible));this.launch.setAttribute('aria-expanded','false');this.launch.title='新增、調整及逐幀預覽招式的3D特效';this.fitLaunch.hidden=true;this.fitLaunch.setAttribute('aria-label','示範全景');this.root.append(this.launch,this.fitLaunch,this.muteLaunch,this.panel);this.muteLaunch.hidden=true;this.panel.setAttribute('role','region');this.panel.setAttribute('aria-label','3D特效工作室');this.panel.className='vfx-studio-panel';this.panel.hidden=true;document.querySelector('main')!.append(this.panel);this.panel.append(bar(element('strong','3D 特效工作室'),button('收折設定／關閉',()=>this.open(false))),this.state,this.body,this.status);this.state.style.cssText='font-size:12px;line-height:1.5;margin:4px 0';this.status.style.cssText='font-size:12px;line-height:1.4;overflow-wrap:anywhere;margin:6px 0';this.status.setAttribute('role','status');
 +  try{this.storage=window.localStorage;this.doc=readVfx(this.storage);this.message('特效獨立保存於本機瀏覽器，可匯出設定。')}catch(e){this.message('無法載入本機特效設定：'+failure(e),true)}
 +  this.refresh()
 + }
@@ -721,12 +722,24 @@
 + private clipKey(clip:Clip=this.ed.clip):string{const role=this.ed.model.file;const same=this.ed.clips.filter(c=>c.name===clip.name);return (role.name+'|'+(role.data?.byteLength??0)+'|'+clip.name+'|'+Math.max(0,same.findIndex(c=>c.id===clip.id))).slice(0,512)}
 + private clipRecord(clip:Clip=this.ed.clip){return{id:this.clipKey(clip),name:clip.name}}
 + private list():readonly VfxEffect[]{return effectsOf(this.doc,this.clipKey())}
++ private toggleMute():void{const id=this.clipKey();if(!this.list().length)return;const off=!mutedVfx(this.doc,id);this.doc=muteVfx(this.doc,id,off);this.save();this.message(off?'已取消本招全部特效及假人；設定保留，可一鍵重新啟用。':'本招特效已重新啟用。');this.requestCamera('actor');this.refresh()}
++ // Only a tap in the explicit VFX workspace selects presets; ordinary skeleton
++ // editing and drags continue to operate without opening or creating effects.
++ selectPartFromBone(index:number):void{if(!this.visible)return;const part=partForBone(this.ed.rig,index);if(part)this.choosePart(part)}
++ private choosePart(part:VfxPart):void{const i=boneForPart(this.ed.rig,part);if(part!=='ground'&&i===undefined){this.message('此角色沒有可辨識的 '+PART_LABELS[part]+' 骨架。',true);return}this.partChoice=part;this.range=suggestPartRange(this.ed.clip.name,part);this.ed.setPlaying(false);this.partIndex=i??-1;this.ed.select(i??-1,true);this.examplesOpen=false;this.refresh();this.redraw()}
++ private quickPreset(id:VfxPresetId):void{if(!this.partChoice)return;const result=partEffect(this.partChoice,id,this.range,this.ed.clip,this.ed.rig,this.ed.wholeFrame);this.ed.refresh();if(!result){this.message('缺少此部位骨架，無法套用。',true);return}const e=result.effect;this.picked=e.id;this.replace([...this.list(),e]);if(mutedVfx(this.doc,this.clipKey())){this.doc=muteVfx(this.doc,this.clipKey(),false);this.save();this.refresh()}this.requestCamera('actor');const c=result.contact;if(c)this.message('已按原動畫第 '+c.frame+' 幀末端位置估算距離 '+c.distance.toFixed(2)+' ×身高、接觸高度 '+c.height.toFixed(2)+' ×身高。可微調，非真實碰撞。'+(this.partChoice.endsWith('Foot')&&!c.lifted?' 此選取腳在有效幀沒有明顯抬起；請檢查或改選另一腳。':''));else this.message('已套用選取部位／距離的預覽。')}
++ private quickControls():void{this.body.append(element('strong','點選部位／距離'),bar(...(Object.keys(PART_LABELS) as VfxPart[]).map(part=>{const b=button(PART_LABELS[part],()=>this.choosePart(part));b.setAttribute('aria-pressed',String(part===this.partChoice));if(part!=='ground'&&boneForPart(this.ed.rig,part)===undefined)b.disabled=true;return b})))
++ if(!this.partChoice){this.body.append(element('p','請點擊上方部位，或在角色身上輕點骨架端點。選擇特效後才會套用。'));return}
++ const selected=this.partChoice,choice=select([['near','近距離'],['mid','中距離'],['far','遠距離']],this.range);choice.setAttribute('aria-label','攻擊距離類型');choice.addEventListener('change',()=>{this.range=choice.value as VfxRange;this.refresh()});this.body.append(row('距離類型',choice));const opts:[VfxPresetId,string][]=selected==='ground'?[['array','腳下太極陣']]:selected==='head'||selected==='body'?[['punch','氣息／粒子'],['electric','電光']]:selected.endsWith('Foot')?[['punch','踢擊氣勁'],['sweep','掃腿光軌'],['electric','足部電光']]:[['punch','拳擊氣勁'],['palm','掌風'],['electric','手部電光']]
++ this.body.append(element('p','已選 '+PART_LABELS[selected]+'；'+(this.range==='near'?'近距離依實際動畫末端估算。':'中／遠距離以可調範圍拉開靶位。')),bar(...opts.map(([id,label])=>button('套用 '+label,()=>this.quickPreset(id)))))
++ }
 + private go(f:number):void{if(this.ed.unkeyed){this.message('此幀骨架尚未儲存，請關閉面板後先儲存此幀。',true);return}this.ed.setFrame(f)}
 + private togglePlay():void{if(this.ed.unkeyed){this.message('請先儲存此幀骨架再播放。',true);return}this.ed.setPlaying(!this.ed.playing);this.refresh();this.redraw()}
 + private replace(effects:readonly VfxEffect[],build=true):void{try{this.doc=putEffects(this.doc,this.clipRecord(),effects);this.save();if(build)this.refresh();this.redraw()}catch(e){this.message(failure(e),true);if(build)this.refresh()}}
 + private edit(id:string,patch:Partial<VfxEffect>,build=false):void{this.replace(this.list().map(e=>e.id===id?{...e,...patch}:e),build)}
 + private add():void{const e=makeVfx(this.kind,this.ed.wholeFrame,this.ed.clip.length);this.picked=e.id;this.replace([...this.list(),e])}
 + private applyPreset(id:VfxPresetId):void{
++  if(this.partChoice){this.quickPreset(id);return}
 +  const rig=this.currentRig??this.ed.rig,part=rig.nodes[this.ed.selected],fallback=rig.human.get('right:hand')??rig.human.get('left:hand'),anchor=part?.key??(fallback===undefined?null:rig.nodes[fallback]?.key??null)
 +  const e=makeVfxPreset(id,this.ed.wholeFrame,this.ed.clip.length,anchor,this.ed.clip.fps);this.picked=e.id;this.replace([...this.list(),e]);this.requestCamera('actor')
 + }
@@ -744,9 +757,11 @@
 +  const show=element('input');show.type='checkbox';show.checked=d.visible;show.addEventListener('change',()=>update({visible:show.checked}))
 +  const count=select([['1','1 個（單體）'],['3','3 個（群攻）'],['5','5 個（群攻）']],String(d.count));count.addEventListener('change',()=>update({count:Number(count.value) as VfxDemo['count']},true))
 +  const shape=select([['forward','向前／扇形'],['radial','腳下環形']],d.shape);shape.addEventListener('change',()=>update({shape:shape.value as VfxDemo['shape']},true))
++  const rangeSelect=select([['near','近距離'],['mid','中距離'],['far','遠距離']],d.distanceClass??'mid');rangeSelect.setAttribute('aria-label','已選特效距離類型');const applyRange=()=>{const effect=this.list().find(x=>x.id===e.id);if(!effect?.demo)return;const i=effect.anchor===null?undefined:this.ed.rig.byKey.get(effect.anchor),range=rangeSelect.value as VfxRange,contact=range==='near'&&effect.demo.count===1&&effect.demo.shape==='forward'&&i!==undefined?estimateContact(this.ed.clip,this.ed.rig,i,effect.start,effect.end):undefined;this.ed.refresh();this.edit(effect.id,{demo:rangeDemo(effect.demo,range,contact,effect.start,effect.end)},true);this.message(contact?'已依原動畫第 '+contact.frame+' 幀重新校準木人站位。':'已套用距離類型；多靶／範圍用可調距離示範，非真實碰撞。')}
++  this.body.append(row('已選特效距離類型',rangeSelect),bar(button('套用／重新校準距離',applyRange)))
 +  this.body.append(element('strong','示範假人／實際作用範圍'),bar(button('示範全景（角色＋全部假人）',()=>this.requestCamera('demo')),button('角色近景',()=>this.requestCamera('actor'))),row('顯示假人',show),row('目標數',count),row('攻擊方向',shape))
 +  const n=(key:'reach'|'distance'|'spread'|'hitAt'|'yaw',title:string,min:number,max:number,step:number)=>{const x=element('input');x.type='number';x.min=String(min);x.max=String(max);x.step=String(step);x.value=String(d[key]);x.addEventListener('change',()=>{const v=Number(x.value);if(!Number.isFinite(v)||v<min||v>max){x.value=String(d[key]);this.message('輸入超出範圍：'+title,true);return}const existing=this.list().find(f=>f.id===e.id)?.demo;if(existing)this.edit(e.id,{demo:{...existing,[key]:v}},true)});this.body.append(row(title,x))}
-+  n('reach','攻擊距離（身高倍）',.3,4,.05);n('distance','靶子距離（身高倍）',.4,4,.05);if(d.shape==='forward')n('spread','扇形角度',0,100,5);n('yaw','相對正面角度',-180,180,5);n('hitAt','波及最遠處時間（0–1）',.1,1,.05)
++  n('reach','攻擊距離（身高倍）',.18,4,.05);n('distance','靶子距離（身高倍）',.18,4,.05);if(d.shape==='forward')n('spread','扇形角度',0,100,5);n('yaw','相對正面角度',-180,180,5);n('hitAt','波及最遠處時間（0–1）',.1,1,.05)
 +  const status=element('p',d.distance<=d.reach?'靶子在範圍內：當特效前緣抵達會標橘並後仰。':'靶子超出範圍：不會被擊中。');status.style.color=d.distance<=d.reach?'#8de2c1':'#ffc78a';this.body.append(status)
 +  this.body.append(bar(button('跳至預計命中幀',()=>this.go(Math.ceil(e.start+(e.end-e.start)*Math.min(1,d.hitAt*d.distance/d.reach)))),button('移除瞄準預覽',()=>this.edit(e.id,{demo:undefined},true))))
 + }
@@ -756,8 +771,8 @@
 + get isOpen():boolean{return this.visible}
 + open(on=true):void{if(on&&!this.visible)this.cameraRequest='actor';this.visible=on;this.panel.hidden=!on;document.body.classList.toggle('vfx-docked',on);this.redraw();window.dispatchEvent(new Event('resize'));this.launch.setAttribute('aria-expanded',String(on));if(on)this.refresh()}
 + refresh():void{
-+  const clip=this.ed.clip;if(this.clipId!==clip.id){this.clipId=clip.id;this.picked=''}this.state.textContent=`目前招式：${zhText(clip.name)}｜${Math.round(this.lastFrame)} / ${clip.length} 幀｜${clip.fps} fps`;if(!this.visible)return;
-+  const list=this.list();if(!list.some(e=>e.id===this.picked))this.picked=list[0]?.id??'';const selected=list.find(e=>e.id===this.picked);this.body.replaceChildren();this.examples();const kinds=select(VFX_KINDS.map(k=>[k,VFX_LABELS[k]]),this.kind);kinds.setAttribute('aria-label','新增特效類型');kinds.addEventListener('change',()=>{this.kind=kinds.value as VfxKind});this.body.append(bar(kinds,button('＋ 新增特效',()=>this.add())));
++  const clip=this.ed.clip;if(this.clipId!==clip.id){this.clipId=clip.id;this.picked='';this.partChoice=undefined}this.state.textContent=`目前招式：${zhText(clip.name)}｜${Math.round(this.lastFrame)} / ${clip.length} 幀｜${clip.fps} fps`;if(!this.visible)return;
++  const list=this.list();if(!list.some(e=>e.id===this.picked))this.picked=list[0]?.id??'';const selected=list.find(e=>e.id===this.picked);this.body.replaceChildren();if(list.length)this.body.append(bar(button(mutedVfx(this.doc,this.clipKey())?'重新啟用本招特效':'取消本招特效',()=>this.toggleMute())));this.quickControls();this.examples();const kinds=select(VFX_KINDS.map(k=>[k,VFX_LABELS[k]]),this.kind);kinds.setAttribute('aria-label','新增特效類型');kinds.addEventListener('change',()=>{this.kind=kinds.value as VfxKind});this.body.append(bar(kinds,button('＋ 新增特效',()=>this.add())));
 +  if(list.length){const choose=select(list.map(e=>[e.id,`${e.enabled?'●':'○'} ${e.name}｜${e.start}–${e.end} 幀`]),this.picked);choose.style.width='100%';choose.addEventListener('change',()=>{this.picked=choose.value;this.refresh();this.redraw()});this.body.append(row('選取特效',choose))}else this.body.append(element('p','目前招式沒有特效。請選擇類型並新增。'));
 +  if(selected){if(selected.demo)this.demoControls(selected,selected.demo);this.controls(selected)}
 +  const rate=select(PLAYBACK_RATES.map(x=>[String(x),x+'×']),String(this.ed.playbackRate));rate.setAttribute('aria-label','特效及動作共同播放速度');rate.addEventListener('change',()=>this.ed.setPlaybackRate(Number(rate.value)));this.body.append(row('共同播放速度',rate));this.body.append(bar(button('上一幀',()=>this.go(this.ed.wholeFrame-1)),button('下一幀',()=>this.go(this.ed.wholeFrame+1)),button(this.ed.playing?'暫停':'播放／暫停',()=>this.togglePlay())),bar(button('保存',()=>this.save()),button('匯出本招',()=>this.export(true)),button('匯出全部 JSON',()=>this.export(false)),button('匯入 JSON',()=>this.importFile(false)),button('匯入至本招',()=>this.importFile(true))))
@@ -770,9 +785,9 @@
 +  const color=(key:'color'|'secondary',label:string)=>{const x=element('input');x.type='color';x.value=e[key];x.addEventListener('input',()=>this.edit(e.id,{[key]:x.value}));this.body.append(row(label,x))};color('color','主色');color('secondary','次色');number('size','尺寸（公尺）',.01,10,.01);number('count','粒子／段數',1,384,1);number('intensity','強度',0,2,.05);number('speed','速度',0,12,.1)
 +  const vec=(key:'direction'|'offset',title:string,max:number)=>{const wrap=element('div');wrap.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px';for(let i=0;i<3;i++){const input=element('input');input.type='number';input.min=String(-max);input.max=String(max);input.step='.05';input.value=String(e[key][i]);input.title=['X','Y','Z'][i]!;input.setAttribute('aria-label',title+' '+input.title);input.style.width='100%';input.addEventListener('change',()=>{const current=this.list().find(f=>f.id===e.id);if(!current)return;const v=Number(input.value);if(!Number.isFinite(v)||Math.abs(v)>max){input.value=String(current[key][i]);this.message('向量超出範圍。',true);return}const values=[...current[key]] as [number,number,number];values[i]=v;this.edit(e.id,{[key]:values as VfxVec})});wrap.append(input)}this.body.append(row(title+' X/Y/Z',wrap))};if(!e.demo)vec('direction','方向',1);vec('offset',e.demo?'起點位移（模型單位）':'位移（公尺）',20);this.body.append(bar(button('複製',()=>this.clone(e)),button('刪除選取特效',()=>this.remove(e))))
 + }
-+ private export(currentOnly:boolean):void{const d=currentOnly?putEffects(emptyVfx(),this.clipRecord(),this.list()):this.doc,blob=new Blob([JSON.stringify(d,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download=currentOnly?'neko-vfx-'+this.ed.clip.name.replace(/[\\/:*?"<>|]/g,'_')+'.json':'neko-vfx-all.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);this.message('已下載特效 JSON。')}
++ private export(currentOnly:boolean):void{const d=currentOnly?muteVfx(putEffects(emptyVfx(),this.clipRecord(),this.list()),this.clipKey(),mutedVfx(this.doc,this.clipKey())):this.doc,blob=new Blob([JSON.stringify(d,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download=currentOnly?'neko-vfx-'+this.ed.clip.name.replace(/[\\/:*?"<>|]/g,'_')+'.json':'neko-vfx-all.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);this.message('已下載特效 JSON。')}
 + private importFile(currentOnly:boolean):void{const input=element('input');input.type='file';input.accept='.json,application/json';input.addEventListener('change',async()=>{const f=input.files?.[0];if(!f)return;try{if(f.size>VFX_MAX_BYTES)throw new Error('特效檔超過1 MB限制。');const incoming=parseVfx(await f.text());let d=this.doc;if(currentOnly){if(incoming.clips.length!==1)throw new Error('匯入至本招請選擇只含一個招式的 JSON。');const existing=this.list(),items=incoming.clips[0]!.effects.map(e=>({...e,id:newId('fx')}));d=putEffects(d,this.clipRecord(),[...existing,...items])}else for(const c of incoming.clips){const previous=effectsOf(d,c.id),ids=new Set(previous.map(e=>e.id));d=putEffects(d,c,[...previous,...c.effects.map(e=>ids.has(e.id)?{...e,id:newId('fx')}:e)])}this.setDocument(d);this.message('已匯入特效；既有特效保留。')}catch(e){this.message('匯入失敗：'+failure(e),true)}});input.click()}
-+ update(clip:Clip=this.ed.clip,frame:number=this.ed.frame,rig:Rig=this.ed.rig):void{const changed=this.clipId!==clip.id||this.currentRig!==rig||this.partIndex!==this.ed.selected;this.partIndex=this.ed.selected;this.currentRig=rig;this.lastFrame=frame;if(changed)this.refresh();else this.state.textContent=`目前招式：${zhText(clip.name)}｜${Math.round(frame)} / ${clip.length} 幀｜${clip.fps} fps`;this.preview.update(effectsOf(this.doc,this.clipKey(clip)),frame,clip,rig,this.picked);this.fitLaunch.hidden=!this.preview.demoFramingKey();const rate=this.panel.querySelector<HTMLSelectElement>('[aria-label="特效及動作共同播放速度"]');if(rate)rate.value=String(this.ed.playbackRate)}
++ update(clip:Clip=this.ed.clip,frame:number=this.ed.frame,rig:Rig=this.ed.rig):void{const changed=this.clipId!==clip.id||this.currentRig!==rig||this.partIndex!==this.ed.selected;this.partIndex=this.ed.selected;this.currentRig=rig;this.lastFrame=frame;if(changed)this.refresh();else this.state.textContent=`目前招式：${zhText(clip.name)}｜${Math.round(frame)} / ${clip.length} 幀｜${clip.fps} fps`;this.preview.update(visibleVfx(this.doc,this.clipKey(clip)),frame,clip,rig,this.picked);this.fitLaunch.hidden=!this.preview.demoFramingKey();this.muteLaunch.hidden=!effectsOf(this.doc,this.clipKey(clip)).length;this.muteLaunch.textContent=mutedVfx(this.doc,this.clipKey(clip))?'重新啟用本招特效':'取消本招特效';const rate=this.panel.querySelector<HTMLSelectElement>('[aria-label="特效及動作共同播放速度"]');if(rate)rate.value=String(this.ed.playbackRate)}
 + dispose():void{this.preview.dispose();this.root.remove();this.panel.remove();document.body.classList.remove('vfx-docked')}
 +}
 --- a/src/app/viewport.ts
@@ -912,18 +927,24 @@
      if (p.grab?.kind === 'tip') {
        const hit = this.ray.ray.intersectPlane(p.grab.plane, new Vector3())
        if (hit) ed.moveTip(p.grab.limb, hit.add(p.grab.offset), p.grab.angle)
-@@ -554,8 +583,9 @@
+@@ -554,13 +583,14 @@
      }
      if (e.type === 'pointercancel') return
      const { x, y } = this.aim(e)
 -    const i = this.hit(x, y)
 -    this.ed.select(i >= 0 ? i : this.pickMesh())
-+    const central=this.hitCenter(x,y);if(central){this.ed.select(centerBone(this.ed.rig,central.kind)??-1);return}
++    const central=this.hitCenter(x,y);if(central){const i=centerBone(this.ed.rig,central.kind)??-1;this.ed.select(i);this.vfxStudio?.selectPartFromBone(i);return}
 +    const i = p.grab?.kind==='tip'?p.grab.limb.end:this.hit(x, y)
-+    this.ed.select(i >= 0 ? i : this.pickMesh(),true)
++    const picked=i >= 0 ? i : this.pickMesh();this.ed.select(picked,true);this.vfxStudio?.selectPartFromBone(picked)
    }
    /** Clicking the body selects the bone that moves that spot the most. */
    private pickMesh(): number {
+     const { rig } = this.ed
+-    if (!this.ed.view.mesh || !this.ed.view.bones) return -1
++    if (!this.ed.view.mesh || !this.ed.view.bones&&!this.vfxStudio?.isOpen) return -1
+     for (const m of rig.meshes) m.boundingSphere = null
+     const hit = this.ray.intersectObjects(rig.meshes as SkinnedMesh[], false)[0]
+     if (!hit?.face) return -1
 @@ -727,7 +757,8 @@
        }
      }
@@ -1611,7 +1632,7 @@
      return i === undefined ? undefined : nodes[i]!.restWorldP
 --- /dev/null
 +++ b/src/core/simple-keys.ts
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,36 @@
 +import { Quaternion,Vector3 } from 'three'
 +import { sampleTrack,blendValue } from './curve'
 +import { applyPose } from './pose'
@@ -1638,9 +1659,16 @@
 + const error=(a:number,b:number,f:number)=>{let score=0;for(const t of table){const prediction=blendValue(t.v[a]!,t.v[b]!, (f-a)/(b-a),t.q),actual=t.v[f]!,delta=t.q?new Quaternion().fromArray(prediction as number[]).angleTo(new Quaternion().fromArray(actual as number[]))/(14*Math.PI/180):Math.hypot(...actual.map((v,i)=>v-prediction[i]!))/Math.max(.001,rig.height*.028);score=Math.max(score,delta)}return score}
 + const refine=(a:number,b:number)=>{if(b-a<=4)return;let max=1,index=-1;for(let f=a+2;f<=b-2;f++){const d=error(a,b,f);if(d>max){max=d;index=f}}if(index<0&&b-a>Math.max(3,Math.round(clip.fps*.33)))index=Math.round((a+b)/2);if(index>=0){frames.add(index);refine(a,index);refine(index,b)}}
 + const bounds=[...frames].filter(f=>f>=0&&f<=end).sort((a,b)=>a-b);for(let i=1;i<bounds.length;i++)refine(bounds[i-1]!,bounds[i]!)
-+ return [...frames].filter(f=>f>=0&&f<=end).sort((a,b)=>a-b)
++ // Greedy selection by the remaining pose error, with a contact/author cue
++ // bonus. Do not change any dense samples or metadata.
++ const selected=new Set([0,end]);while(selected.size<5){const anchors=[...selected].sort((a,b)=>a-b);let best=-1,score=-1;for(const f of frames){if(f<=0||f>=end||selected.has(f))continue;const a=anchors.findLast(x=>x<f)!,b=anchors.find(x=>x>f)!;if(b-a<2)continue;const spacing=Math.min(f-a,b-f)/Math.max(1,end),rank=error(a,b,f)+(bounds.includes(f)?.45:0)+spacing*1.2;if(rank>score){score=rank;best=f}}if(best<0)break;selected.add(best)}
++ return [...selected].sort((a,b)=>a-b)
 +}
 +export const PLAYBACK_RATES=[.25,.5,.75,1,1.25,1.5,2] as const
++
++/** At most five display keys; preserve all manual keys in the editor journal.
++ * Endpoints first, then most recently recorded manual poses, then base poses. */
++export function boundedSimpleKeys(base:readonly number[],manual:readonly number[],length:number):number[]{const out=new Set<number>([0,length]);for(const f of [...manual].reverse().concat([...base])){if(out.size>=5)break;if(Number.isInteger(f)&&f>=0&&f<=length)out.add(f)}return [...out].sort((a,b)=>a-b)}
 --- /dev/null
 +++ b/src/core/vfx-camera.ts
 @@ -0,0 +1,23 @@
@@ -1669,7 +1697,7 @@
 +export function vfxCameraAction(key:string|undefined,previous:string|undefined,request:'demo'|'actor'|undefined,active:boolean,aspect:number,fitAspect:number,editing=false):'fit'|'actor'|'hold'{if(request==='actor')return'actor';if(!key)return active?'actor':'hold';return request==='demo'||key!==previous&&(!editing||active)||active&&Math.abs(aspect-fitAspect)>=.025?'fit':'hold'}
 --- /dev/null
 +++ b/src/core/vfx-config.ts
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,91 @@
 +import { newId } from './types'
 +export const VFX_KINDS = ['burst','flame','trail','lightning','taichi'] as const
 +export type VfxKind = typeof VFX_KINDS[number]
@@ -1678,7 +1706,7 @@
 +export interface VfxDemo {
 +  readonly visible:boolean; readonly count:1|3|5; readonly shape:'forward'|'radial'
 +  readonly reach:number; readonly distance:number; readonly spread:number; readonly hitAt:number
-+  readonly yaw:number
++  readonly yaw:number; readonly contactHeight?:number; readonly contactSide?:number; readonly distanceClass?:'near'|'mid'|'far'
 +}
 +export interface VfxEffect {
 +  readonly id: string; readonly name: string; readonly kind: VfxKind; readonly enabled: boolean
@@ -1687,7 +1715,7 @@
 +  readonly intensity: number; readonly speed: number; readonly direction: VfxVec; readonly offset: VfxVec
 +  readonly demo?:VfxDemo
 +}
-+export interface VfxClip { readonly id: string; readonly name: string; readonly effects: readonly VfxEffect[] }
++export interface VfxClip { readonly id: string; readonly name: string; readonly effects: readonly VfxEffect[]; readonly muted?:boolean }
 +export interface VfxDocument { readonly version: 1; readonly clips: readonly VfxClip[] }
 +export const VFX_STORE = 'neko-animation-vfx-v1'
 +export const VFX_MAX_BYTES = 1_000_000
@@ -1705,8 +1733,8 @@
 +  return {id:newId('fx'),name:VFX_LABELS[kind],kind,enabled:true,anchor:null,start,end,color:palette[kind][0],secondary:palette[kind][1],size:kind==='taichi'?.9:.35,count:kind==='burst'?96:48,intensity:1,speed:1.5,direction:[0,1,0],offset:[0,kind==='taichi'?.025:1,0]}
 +}
 +function demo(v:unknown):VfxDemo {
-+  if(!plain(v)||typeof v.visible!=='boolean'||(v.count!==1&&v.count!==3&&v.count!==5)||(v.shape!=='forward'&&v.shape!=='radial')||!num(v.reach,.3,4)||!num(v.distance,.4,4)||!num(v.spread,0,100)||!num(v.hitAt,.1,1)||!num(v.yaw,-180,180))throw new Error('假人預覽設定無效。')
-+  return {visible:v.visible,count:v.count,shape:v.shape,reach:v.reach,distance:v.distance,spread:v.spread,hitAt:v.hitAt,yaw:v.yaw}
++  if(!plain(v)||typeof v.visible!=='boolean'||(v.count!==1&&v.count!==3&&v.count!==5)||(v.shape!=='forward'&&v.shape!=='radial')||!num(v.reach,.18,4)||!num(v.distance,.18,4)||!num(v.spread,0,100)||!num(v.hitAt,.1,1)||!num(v.yaw,-180,180)||(v.contactHeight!==undefined&&!num(v.contactHeight,.02,1.5))||(v.contactSide!==undefined&&!num(v.contactSide,-.2,.2))||(v.distanceClass!==undefined&&!['near','mid','far'].includes(String(v.distanceClass))))throw new Error('假人預覽設定無效。')
++  return {visible:v.visible,count:v.count,shape:v.shape,reach:v.reach,distance:v.distance,spread:v.spread,hitAt:v.hitAt,yaw:v.yaw,...(v.contactHeight===undefined?{}:{contactHeight:v.contactHeight as number}),...(v.contactSide===undefined?{}:{contactSide:v.contactSide as number}),...(v.distanceClass===undefined?{}:{distanceClass:v.distanceClass as VfxDemo['distanceClass']})}
 +}
 +export const VFX_PRESETS = [
 + {id:'palm',name:'太極掌風／氣勁波',kind:'flame',description:'掌心聚氣，向前推出青金氣勁',color:'#29b5b1',secondary:'#f6d880',size:.18,reach:1.5,shape:'forward',count:1},
@@ -1742,20 +1770,68 @@
 +  if(!plain(v)||v.version!==1||!Array.isArray(v.clips)||v.clips.length>MAX_CLIPS)throw new Error('不支援的特效資料格式。')
 +  const ids = new Set<string>();let total=0
 +  const clips = v.clips.map((c: unknown): VfxClip=>{
-+    if(!plain(c)||!text(c.id,512)||!text(c.name,200)||ids.has(c.id)||!Array.isArray(c.effects)||c.effects.length>MAX_EFFECTS)throw new Error('招式特效資料無效或超出限制。')
-+    ids.add(c.id);total+=c.effects.length;if(total>MAX_TOTAL)throw new Error('特效數量超過512項。');const effects=c.effects.map(effect);if(new Set(effects.map(e=>e.id)).size!==effects.length)throw new Error('特效識別碼重複。');return{id:c.id,name:c.name,effects}
++    if(!plain(c)||!text(c.id,512)||!text(c.name,200)||ids.has(c.id)||!Array.isArray(c.effects)||c.effects.length>MAX_EFFECTS||(c.muted!==undefined&&typeof c.muted!=='boolean'))throw new Error('招式特效資料無效或超出限制。')
++    ids.add(c.id);total+=c.effects.length;if(total>MAX_TOTAL)throw new Error('特效數量超過512項。');const effects=c.effects.map(effect);if(new Set(effects.map(e=>e.id)).size!==effects.length)throw new Error('特效識別碼重複。');return{id:c.id,name:c.name,effects,...(c.muted===true?{muted:true}:{})}
 +  });return {version:1,clips}
 +}
 +export function parseVfx(s: string): VfxDocument {if(s.length>VFX_MAX_BYTES)throw new Error('特效檔超過1 MB限制。');return validateVfx(JSON.parse(s) as unknown)}
 +export function effectsOf(d: VfxDocument, id: string): readonly VfxEffect[] {return d.clips.find(c=>c.id===id)?.effects??[]}
 +export function putEffects(d: VfxDocument, clip: {id:string;name:string}, effects: readonly VfxEffect[]): VfxDocument {
-+  const clips=d.clips.filter(c=>c.id!==clip.id);if(effects.length)clips.push({id:clip.id,name:clip.name,effects});return validateVfx({version:1,clips})
++  const old=d.clips.find(c=>c.id===clip.id),clips=d.clips.filter(c=>c.id!==clip.id);if(effects.length)clips.push({id:clip.id,name:clip.name,effects,...(old?.muted?{muted:true}:{})});return validateVfx({version:1,clips})
 +}
 +export function activeVfx(e: VfxEffect, frame: number, last: number): boolean {return e.enabled&&Number.isFinite(frame)&&frame>=e.start&&frame<=Math.min(last,e.end)&&e.intensity>0}
 +export function vfxProgress(e: VfxEffect, frame: number, fps: number): {u:number;seconds:number} {return {u:Math.max(0,Math.min(1,(frame-e.start)/Math.max(1,e.end-e.start))),seconds:Math.max(0,frame-e.start)/Math.max(1,fps)}}
 +export interface VfxStorage {getItem(key:string):string|null;setItem(key:string,value:string):void}
 +export function readVfx(storage: VfxStorage): VfxDocument {const raw=storage.getItem(VFX_STORE);return raw?parseVfx(raw):emptyVfx()}
 +export function writeVfx(storage: VfxStorage,d: VfxDocument): void {const serialized=JSON.stringify(validateVfx(d));if(serialized.length>VFX_MAX_BYTES)throw new Error('特效設定超過1 MB，請先刪除不需要的項目。');storage.setItem(VFX_STORE,serialized)}
++
++/** Whole-clip preview switch leaves individual effect enable flags and settings untouched. */
++export const mutedVfx=(d:VfxDocument,id:string):boolean=>d.clips.find(c=>c.id===id)?.muted===true
++export const visibleVfx=(d:VfxDocument,id:string):readonly VfxEffect[]=>mutedVfx(d,id)?[]:effectsOf(d,id)
++export const muteVfx=(d:VfxDocument,id:string,muted:boolean):VfxDocument=>validateVfx({version:1,clips:d.clips.map(c=>c.id===id?{...c,muted}:c)})
+--- /dev/null
++++ b/src/core/vfx-part.ts
+@@ -0,0 +1,40 @@
++import { Quaternion,Vector3 } from 'three'
++import { applyPose } from './pose'
++import { makeVfx,makeVfxPreset,type VfxEffect,type VfxPresetId,type VfxDemo } from './vfx-config'
++import type { Rig,HumanSlot } from './rig'
++import type { Clip } from './types'
++export type VfxPart='leftHand'|'rightHand'|'leftFoot'|'rightFoot'|'head'|'body'|'ground'
++export type VfxRange='near'|'mid'|'far'
++const slots:Record<Exclude<VfxPart,'ground'>,HumanSlot[]>={leftHand:['left:hand'],rightHand:['right:hand'],leftFoot:['left:foot'],rightFoot:['right:foot'],head:['center:head','center:neck'],body:['center:spine1','center:spine','center:hips']}
++export const PART_LABELS:Record<VfxPart,string>={leftHand:'左手掌',rightHand:'右手掌',leftFoot:'左腳掌',rightFoot:'右腳掌',head:'頭部',body:'胸腰／身體',ground:'腳下／範圍'}
++export function boneForPart(rig:Rig,part:VfxPart):number|undefined{if(part==='ground')return undefined;return slots[part].map(s=>rig.human.get(s)).find(x=>x!==undefined)}
++export function partForBone(rig:Rig,index:number):VfxPart|undefined{
++ for(const part of Object.keys(slots) as Exclude<VfxPart,'ground'>[]){const i=boneForPart(rig,part);if(i===undefined)continue;if(index===i)return part;for(let j=index;j>=0;j=rig.nodes[j]?.parent??-1)if(j===i&&(part.endsWith('Hand')||part.endsWith('Foot')||part==='head'))return part}
++ for(const part of ['body','head'] as const)if(slots[part].some(s=>rig.human.get(s)===index))return part
++ return undefined
++}
++export function suggestPartRange(clipName:string,part:VfxPart):VfxRange{if(part==='ground'||/群攻|遠程|雷電|thunder|electric|array|ultimate|origin/i.test(clipName))return'far';if(/氣勁|氣功|掌風|wave|palm|cloud|whip/i.test(clipName))return'mid';return'near'}
++export interface ContactEstimate {distance:number;yaw:number;height:number;frame:number;endpointDistance:number;frontRadius:number;side:number;lifted:boolean}
++/** Use native sampled endpoint relative to pelvis and facing, restoring the entire rig pose afterwards.
++ * A normalized dummy front-surface estimate, not a collision/impact engine. */
++export function estimateContact(clip:Clip,rig:Rig,index:number,start:number,end:number):ContactEstimate|undefined{
++ const hipIndex=rig.human.get('center:hips'),tip=rig.nodes[index],hip=hipIndex===undefined?undefined:rig.nodes[hipIndex];if(!tip||!hip||rig.height<=0)return
++ const snapshot=rig.nodes.map(n=>({p:n.object.position.clone(),q:n.object.quaternion.clone(),s:n.object.scale.clone()})),morphs=rig.morphs.flatMap(m=>m.places.map(p=>({p,value:p.mesh.morphTargetInfluences?.[p.index]})))
++ const h=rig.height,first=Math.min(end,start+Math.ceil((end-start)*.10)),UP=new Vector3(0,1,0);let best:ContactEstimate|undefined,bestScore=-Infinity;const foot=rig.limbs.some(l=>l.kind==='leg'&&l.end===index)
++ try{for(let f=first;f<=end;f++){applyPose(rig,clip,f);const rel=tip.object.getWorldPosition(new Vector3()).sub(hip.object.getWorldPosition(new Vector3()).setY(0)),v=rel.clone().setY(0),r=v.length()/h;if(!Number.isFinite(r)||r<.10)continue;const facing=rig.forward.clone().applyQuaternion(hip.object.getWorldQuaternion(new Quaternion()).multiply(hip.restWorldQ.clone().invert())).setY(0).normalize();if(facing.lengthSq()<1e-8)facing.set(0,0,1);const yaw=Math.atan2(new Vector3().crossVectors(facing,v.clone().normalize()).dot(UP),facing.dot(v.clone().normalize()))*180/Math.PI,height=Math.max(.02,Math.min(1.5,rel.y/h));const frontRadius=height<.09?.10:height<.42?.045:height<.53?.09:height>.78?.09:.10,distance=Math.max(.18,Math.min(4,r+frontRadius*.85)),side=height<.42?.09:0,lifted=rel.y>tip.restWorldP.y+h*.045,score=r+(foot?Math.min(.45,Math.max(0,(rel.y-tip.restWorldP.y)/h))*.65:0);if(height<=.94&&score>bestScore){bestScore=score;best={distance,yaw,height,frame:f,endpointDistance:r,frontRadius,side,lifted}}}}finally{rig.nodes.forEach((n,i)=>{const s=snapshot[i]!;n.object.position.copy(s.p);n.object.quaternion.copy(s.q);n.object.scale.copy(s.s)});for(const m of morphs)if(m.p.mesh.morphTargetInfluences&&m.value!==undefined)m.p.mesh.morphTargetInfluences[m.p.index]=m.value;rig.root.updateMatrixWorld(true)}
++ return best
++}
++export function rangeDemo(base:VfxDemo,range:VfxRange,contact?:ContactEstimate,start=0,end=1):VfxDemo{
++ if(range==='near'&&contact&&base.shape==='forward'&&base.count===1)return{...base,distanceClass:'near',distance:contact.distance,reach:contact.distance,yaw:contact.yaw,contactHeight:contact.height,contactSide:contact.side,hitAt:Math.max(.1,Math.min(1,(contact.frame-start)/Math.max(1,end-start)))}
++ const reach=range==='near'?.65:range==='mid'?1.5:2.8
++ return{...base,distanceClass:range,reach,distance:Math.max(.18,reach*.78),contactHeight:undefined,contactSide:undefined}
++}
++export function partEffect(part:VfxPart,preset:VfxPresetId,range:VfxRange,clip:Clip,rig:Rig,frame:number):{effect:VfxEffect;contact?:ContactEstimate}|undefined{
++ const i=boneForPart(rig,part),anchor=i===undefined?null:rig.nodes[i]!.key
++ if(part!=='ground'&&i===undefined)return
++ if((part==='head'||part==='body')&&range==='near'){const e=makeVfx(preset==='electric'?'lightning':'burst',frame,clip.length);return{effect:{...e,name:PART_LABELS[part]+(preset==='electric'?'電光':'氣息／粒子'),anchor,offset:[0,0,0]}}}
++ let e=makeVfxPreset(part==='ground'?'array':preset==='array'?'palm':preset,frame,clip.length,anchor,clip.fps)
++ if(range==='near'&&part!=='ground'){e={...e,name:PART_LABELS[part]+(part.endsWith('Foot')?'近距離踢擊':'近距離擊風'),demo:{...e.demo!,count:1,shape:'forward'}}}
++ const contact=range==='near'&&i!==undefined&&e.demo?.shape==='forward'&&e.demo.count===1?estimateContact(clip,rig,i,e.start,e.end):undefined
++ return{effect:{...e,anchor:part==='ground'?null:anchor,demo:rangeDemo(e.demo!,range,contact,e.start,e.end)},contact}
++}
 --- /dev/null
 +++ b/src/core/vfx-preview.ts
 @@ -0,0 +1,141 @@
@@ -1818,17 +1894,17 @@
 + const start=bone?o.root.worldToLocal(bone.getWorldPosition(new Vector3())):new Vector3(0,.62,.05)
 + start.add(new Vector3(...e.offset).divideScalar(h))
 + const active=activeVfx(e,frame,clip.length)&&(e.anchor===null||!!bone)
-+ const u=e.end===e.start&&frame===e.start?1:vfxProgress(e,frame,clip.fps).u,front=demoFront(d,u),hitTime=d.hitAt*d.distance/d.reach,hit=active&&demoHit(d,u),recoil=hit?Math.max(0,1-(u-hitTime)/.28):0
++ const u=e.end===e.start&&frame===e.start?1:vfxProgress(e,frame,clip.fps).u,front=demoFront(d,u),hitTime=d.hitAt*d.distance/d.reach,hit=active&&demoHit(d,u),recoil=hit?Math.max(0,1-(u-hitTime)/.28)*(d.distanceClass==='near'?Math.min(1,Math.max(0,(u-hitTime)*Math.max(1,e.end-e.start)/2)):1):0
 + o.root.visible=e.enabled&&e.intensity>0&&(e.anchor===null||!!bone);o.visual.visible=active;o.targets.visible=show&&d.visible
 + const radius=Math.max(.015,e.size*.42),opacity=alpha(e,u),phase=Math.floor((frame-e.start)/Math.max(1,clip.fps)*24*e.speed)
 + const placements=demoTargets(d)
 + for(let i=0;i<o.dummies.length;i++){
 +  const t=o.dummies[i]!,position=placements[i]!,dir=new Vector3(Math.sin(position.angle),0,Math.cos(position.angle))
-+  t.root.position.copy(dir.clone().multiplyScalar(position.distance));t.root.rotation.y=position.angle+Math.PI
++  t.root.position.copy(dir.clone().multiplyScalar(position.distance));if(d.contactSide&&d.count===1&&d.shape==='forward')t.root.position.addScaledVector(new Vector3(Math.cos(position.angle),0,-Math.sin(position.angle)),d.contactSide);t.root.rotation.y=position.angle+Math.PI
 +  t.body.rotation.x=recoil?-recoil*.21:0;t.body.position.z=recoil?-recoil*.06:0;t.marker.material.color.set(hit?'#ffad48':position.inRange?'#76c8a8':'#777f89');t.impact.visible=hit&&recoil>0;t.impact.scale.setScalar(1+(1-recoil)*.36);t.impact.material.opacity=recoil*.52
 +  const ray=o.rays[i];if(!ray||!active)continue
 +  const [halo,core,pulse,wave]=ray.children as Mesh<BufferGeometry,MeshBasicMaterial>[]
-+  const point=dir.clone().multiplyScalar(front);point.y=.64
++  const point=dir.clone().multiplyScalar(front);point.y=d.contactHeight??.64
 +  const axis=point.clone().sub(start),mid=start.clone().add(point).multiplyScalar(.5),len=Math.max(.0001,axis.length()),q=new Quaternion().setFromUnitVectors(UP,axis.normalize())
 +  for(const m of [halo!,core!]){m.position.copy(mid);m.quaternion.copy(q)}
 +  halo!.scale.set(radius,len,radius);core!.scale.set(radius*.25,len,radius*.25)
@@ -1887,7 +1963,7 @@
 + setDemoActorView(value:boolean):void{this.actorView=value;for(const o of this.aimed.values())this.applyDemoVisibility(o,o===this.demo?.entry)}
 + private applyDemoVisibility(o:TargetEntry,selected:boolean):void{o.targets.visible=selected&&!this.actorView;const ring=o.visual.getObjectByName('實際作用範圍');if(ring)ring.visible=!this.actorView}
 + /** Stable key deliberately excludes playback frame and actor yaw. */
-+ demoFramingKey():string|undefined{const e=this.demo?.e,d=e?.demo;if(!e||!d)return undefined;return JSON.stringify([this.demo?.clipId,this.demo?.rig?.root?.uuid??'',e.id,d.count,d.shape,d.reach,d.distance,d.spread,d.yaw,e.anchor,e.offset])}
++ demoFramingKey():string|undefined{const e=this.demo?.e,d=e?.demo;if(!e||!d)return undefined;return JSON.stringify([this.demo?.clipId,this.demo?.rig?.root?.uuid??'',e.id,d.count,d.shape,d.reach,d.distance,d.spread,d.yaw,d.contactSide,e.anchor,e.offset])}
 + demoFraming():DemoFraming|undefined{
 +  const current=this.demo,key=this.demoFramingKey();if(!current||!key)return undefined;const {e,entry:o,rig}=current,d=e.demo!,h=Math.max(.001,rig?.height??1.7),points:Vector3[]=[],centers:Vector3[]=[];o.root.updateWorldMatrix(true,true)
 +  for(const t of o.dummies){const box=new Box3().setFromObject(t.body,true);points.push(...boxCorners(box));centers.push(box.getCenter(new Vector3()));points.push(t.root.localToWorld(new Vector3(0,0,0)))}
@@ -2151,6 +2227,20 @@
 + })
 +
 +})
+--- /dev/null
++++ b/test/vfx-part-v8.test.ts
+@@ -0,0 +1,11 @@
++import {expect,it} from 'vitest'
++import {Editor} from '../src/app/editor'
++import {simpleKeyFrames,boundedSimpleKeys} from '../src/core/simple-keys'
++import {boneForPart,partForBone,partEffect,suggestPartRange,estimateContact} from '../src/core/vfx-part'
++import {makeVfxPreset,emptyVfx,putEffects,muteVfx,mutedVfx,visibleVfx,parseVfx} from '../src/core/vfx-config'
++import {VfxPreview} from '../src/core/vfx-preview'
++import {Vector3} from 'three'
++it('five visible native keys maximum, first/last, latest manual anchors; underlying clip unchanged',()=>{const ed=new Editor(),c=ed.clip,before=JSON.stringify(c),k=simpleKeyFrames(c,ed.rig);expect(k.length).toBeLessThanOrEqual(5);expect(k[0]).toBe(0);expect(k.at(-1)).toBe(c.length);const manual=[1,2,3,4,5,6].filter(x=>x<c.length),selected=boundedSimpleKeys(k,manual,c.length);expect(selected.length).toBeLessThanOrEqual(5);expect(selected.slice(1,-1)).toEqual(manual.slice(-3));expect(JSON.stringify(c)).toBe(before)})
++it('whole move reversible cancel preserves settings and individual disabled values, no effects/targets render',()=>{const ed=new Editor(),a=makeVfxPreset('palm',0,ed.clip.length,null),b={...makeVfxPreset('electric',0,ed.clip.length,null),enabled:false},clip={id:'m1',name:'move'},d=putEffects(emptyVfx(),clip,[a,b]),off=muteVfx(d,clip.id,true);expect(mutedVfx(off,clip.id)).toBe(true);expect(visibleVfx(off,clip.id)).toEqual([]);expect(parseVfx(JSON.stringify(off))).toEqual(off);const pv=new VfxPreview();pv.update(visibleVfx(d,clip.id),0,ed.clip,ed.rig,a.id);expect(pv.group.children.length).toBeGreaterThan(0);pv.update(visibleVfx(off,clip.id),0,ed.clip,ed.rig,a.id);expect(pv.group.children).toHaveLength(0);expect(visibleVfx(muteVfx(off,clip.id,false),clip.id)).toEqual(d.clips[0]!.effects);pv.dispose()})
++it('explicit part selection uses real rig hand/foot/head/chest keys and ground alone uses world',()=>{const ed=new Editor(),rig=ed.rig;for(const part of ['leftHand','rightHand','leftFoot','rightFoot','head','body','ground'] as const){const i=boneForPart(rig,part),res=partEffect(part,part==='ground'?'array':'palm','mid',ed.clip,rig,0);expect(res).toBeDefined();if(part==='ground'){expect(res!.effect.anchor).toBeNull()}else{expect(i).toBeDefined();expect(partForBone(rig,i!)).toBe(part);expect(res!.effect.anchor).toBe(rig.nodes[i!]!.key)}}})
++it('near calculated from actual sampled endpoint; mid/far progressively farther, and estimate restores pose',()=>{const ed=new Editor(),rig=ed.rig,i=boneForPart(rig,'rightHand')!,p=rig.nodes[i]!.object.getWorldPosition(new Vector3()),near=partEffect('rightHand','punch','near',ed.clip,rig,0)!,mid=partEffect('rightHand','punch','mid',ed.clip,rig,0)!,far=partEffect('rightHand','punch','far',ed.clip,rig,0)!;expect(near.contact).toBeDefined();expect(near.effect.demo!.distance).toBeCloseTo(near.contact!.distance);expect(near.contact!.distance-near.contact!.endpointDistance).toBeLessThan(.15);expect(mid.effect.demo!.distance).toBeGreaterThan(near.effect.demo!.distance);expect(far.effect.demo!.distance).toBeGreaterThan(mid.effect.demo!.distance);expect(near.effect.demo!.contactHeight).toBe(near.contact!.height);expect(rig.nodes[i]!.object.getWorldPosition(new Vector3()).distanceTo(p)).toBeLessThan(1e-7);expect(suggestPartRange('kick','leftFoot')).toBe('near');expect(estimateContact(ed.clip,rig,-1,0,1)).toBeUndefined()})
 --- /dev/null
 +++ b/test/vfx-presets-v6.test.ts
 @@ -0,0 +1,28 @@
