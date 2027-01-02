@@ -244,7 +244,7 @@
  }
  * { box-sizing: border-box; }
  [hidden] { display: none !important; }
-@@ -180,3 +180,60 @@
+@@ -180,3 +180,65 @@
    #left { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); }
    #right { display: none; }
  }
@@ -305,6 +305,11 @@
 + .frame-notice { font-size:11px; min-height:1.2em; }
 + .compact-ui:not(.advanced-ui) main { min-height: min(220px,40dvh); }
 +}
++#top > .return-simple { display:none !important; }
++.advanced-ui #top > .return-simple { display:block !important; flex:1 0 100%; min-height:40px; position:sticky; top:0; z-index:30; order:-100; }
++.advanced-ui #top { max-height:40dvh; overflow-y:auto; align-content:flex-start; }
++#compact-top select[aria-label="全身關節"] { max-width:120px; }
++#top > .joint-select { max-width:32vw; min-width:85px; flex:0 1 auto; }
 --- /dev/null
 +++ b/src/app/zh-TW.ts
 @@ -0,0 +1,410 @@
@@ -811,10 +816,13 @@
 +}
 --- /dev/null
 +++ b/src/app/compact-editor.ts
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,84 @@
++import { sendToGame } from './game-sync'
 +import { h, toast } from './dom'
 +import { inspectFrame, softenFrame, type FrameIssue } from '../core/frame-review'
-+import { parseTrackId } from '../core/types'
++import { parseTrackId, type Clip } from '../core/types'
++import { collectAnchors,propagateAnchors,type Anchors } from '../core/anchor-smooth'
++import type { HumanSlot } from '../core/rig'
 +import type { Editor } from './editor'
 +import type { Viewport } from './viewport'
 +
@@ -833,7 +841,12 @@
 +  }
 +  const closeTools=button('返回角色',()=>panel('scene'))
 +  const selectView=h('select',{'aria-label':'視角',onchange:()=>{const v=selectView.value as 'front'|'left'|'back'|'top'|'keep';view.look(v)}},...([['keep','完整角色'],['front','正面'],['left','側面'],['back','背面'],['top','俯視']] as const).map(([v,t])=>h('option',{value:v},t)))
-+  const advanced=button('其他工具',()=>{const on=document.body.classList.toggle('advanced-ui');advanced.textContent=on?'簡易模式':'其他工具';if(!on)panel('scene');window.dispatchEvent(new Event('resize'));requestAnimationFrame(()=>view.look('keep'))})
++  const toggleAdvanced=(on:boolean)=>{document.body.classList.toggle('advanced-ui',on);if(!on)panel('scene');top.scrollTop=0;window.dispatchEvent(new Event('resize'));requestAnimationFrame(()=>view.look('keep'))}
++  const returnSimple=button('← 返回簡易模式',()=>toggleAdvanced(false),'return-simple primary');top.prepend(returnSimple)
++  const advanced=button('其他工具',()=>toggleAdvanced(true))
++  const joint=h('select',{'aria-label':'全身關節',onchange:()=>{const index=Number(joint.value);if(index<0)return;ed.setPlaying(false);ed.setView({bones:true});ed.select(index);ed.setTool('rotate');notice.textContent='已選取 '+joint.selectedOptions[0]?.textContent+'，拖曳旋轉環，或開啟調姿輸入角度。'}})
++  function joints(){const slots: [HumanSlot,string][]=[['center:head','頭部'],['center:neck','頸部'],['center:spine1','胸腰／脊椎'],['center:hips','腰／骨盆'],['left:upperArm','左肩'],['right:upperArm','右肩'],['left:lowerArm','左肘'],['right:lowerArm','右肘'],['left:hand','左手'],['right:hand','右手'],['left:upperLeg','左髖／大腿'],['right:upperLeg','右髖／大腿'],['left:lowerLeg','左膝'],['right:lowerLeg','右膝'],['left:foot','左踝'],['right:foot','右踝']];joint.replaceChildren(h('option',{value:'-1'},'全身關節…'),...slots.flatMap(([slot,label])=>{const i=ed.rig.human.get(slot);return i===undefined?[]:[h('option',{value:String(i)},label)]}));joint.value=String(ed.selected)}
++  joints();joint.classList.add('joint-select');top.append(joint)
 +  controls.append(selectView,button('全身',()=>{panel('scene');view.look('keep')}),button('骨架',()=>ed.setView({bones:!ed.view.bones})),button('手腳',()=>panel(document.body.dataset.mobilePanel==='left'?'scene':'left')),button('調姿',()=>panel(document.body.dataset.mobilePanel==='right'?'scene':'right')),advanced,closeTools)
 +  top.append(controls)
 +  document.body.dataset.mobilePanel='scene';document.body.classList.add('compact-ui')
@@ -848,14 +861,16 @@
 +  const play=button('▶ 播放',()=>{if(ed.playing){ed.setPlaying(false);return}if(leave())ed.setPlaying(true)})
 +  const prev=button('◀ 上一幀',()=>go(ed.wholeFrame-1))
 +  const next=button('下一幀 ▶',()=>go(ed.wholeFrame+1))
-+  const save=button('儲存此幀',()=>{ed.setPlaying(false);ed.reachOf={...ed.reachOf,mode:'frame'};ed.keyPose();notice.textContent='已儲存第 '+ed.wholeFrame+' 幀；請另存專案保留全部修改。';toast('已儲存當前影格')},'primary')
-+  const auto=button('自動修順',()=>{if(!leave())return;ed.setPlaying(false);const items=inspectFrame(ed.clip,ed.wholeFrame,ed.rig.height).filter(safe);if(!items.length){notice.textContent='沒有可安全自動修順的孤立突變；建議手動檢查或調整支撐腳。';return}ed.setClip(softenFrame(ed.clip,ed.wholeFrame,items),'修順當前影格');notice.textContent='已修順 '+items.length+' 個局部軌道，只改此幀。可按復原返回；請重新驗收。'})
-+  function safe(issue:FrameIssue):boolean {
++  const sourceClips=new Map(ed.clips.map(c=>[c.id,c]));const bases=new Map<string,Clip>();const edited=new Map<string,Anchors>();
++  function anchor(){ed.setPlaying(false);ed.reachOf={...ed.reachOf,mode:'frame'};const before=ed.clip;const f=ed.wholeFrame;if(!bases.has(before.id))bases.set(before.id,before);if(!edited.has(before.id))edited.set(before.id,new Map());ed.keyPose();return collectAnchors(before,ed.clip,f,edited.get(before.id)!)}
++  const save=button('儲存此幀',()=>{const n=anchor();notice.textContent='已儲存第 '+ed.wholeFrame+' 幀'+(n?'，可自動修順前後動作。':'；請另存專案保留修改。');toast('已儲存當前影格')},'primary')
++  const auto=button('自動修順',()=>{ed.setPlaying(false);if(pending())anchor();const base=bases.get(ed.clip.id),marks=edited.get(ed.clip.id);if(base&&marks?.size){const result=propagateAnchors(base,ed.clip,marks,(id,f)=>!safe({id,channel:parseTrackId(id).channel as 'p'|'q',deviation:0,midpoint:[],label:id},f,true));if(result.changed){ed.setClip(result.clip,'修順完整動作');notice.textContent='已保留手動關鍵幀並修順前後共 '+result.changed+' 軌'+(result.skipped?'（'+result.skipped+' 軌因固定手腳保留）':'')+'；請播放檢查。';return}if(result.skipped){notice.textContent='固定手腳會受到影響，已保留原軌；請先檢查固定點。';return}}const items=inspectFrame(ed.clip,ed.wholeFrame,ed.rig.height).filter(x=>safe(x));if(!items.length){notice.textContent='沒有可安全自動修順的孤立突變；建議手動檢查或調整支撐腳。';return}ed.setClip(softenFrame(ed.clip,ed.wholeFrame,items),'修順當前影格');notice.textContent='已修順 '+items.length+' 個局部軌道，只改此幀。可按復原返回；請重新驗收。'})
++  function safe(issue:FrameIssue,f=ed.wholeFrame,allowRoot=false):boolean {
 +    const n=ed.rig.byKey.get(parseTrackId(issue.id).node);if(n===undefined)return false
 +    // Preserve root translation and all ancestor joints that support an active pin.
-+    if(issue.channel==='p'&&(ed.rig.nodes[n]!.parent<0||n===ed.rig.human.get('center:hips')))return false
++    if(!allowRoot&&issue.channel==='p'&&(ed.rig.nodes[n]!.parent<0||n===ed.rig.human.get('center:hips')))return false
 +    for(const p of ed.clip.pins){
-+      if(ed.wholeFrame<p.start||(p.end!==null&&ed.wholeFrame>=p.end))continue
++      if(f<p.start||(p.end!==null&&f>=p.end))continue
 +      const limb=ed.limbs.find(x=>x.id===p.limb);if(!limb)continue
 +      for(let i=limb.end;i>=0;i=ed.rig.nodes[i]!.parent)if(i===n)return false
 +    }
@@ -863,12 +878,13 @@
 +  }
 +  const check=button('檢查此幀',()=>{ed.setPlaying(false);const issues=inspectFrame(ed.clip,ed.wholeFrame,ed.rig.height);const lines=issues.slice(0,3).map(x=>x.label+' '+(x.channel==='q'?x.deviation.toFixed(1)+'°':x.deviation.toFixed(3)+' m'));notice.textContent=ed.missed.length?'警示：有 '+ed.missed.length+' 個固定點無法到達，請調整支撐姿勢。':issues.length?'局部突變候選 '+issues.length+' 個：'+lines.join('、')+'。可按自動修順非支撐軌道。':'未偵測明顯孤立突變。仍需人工檢查重心、碰撞、人體比例與衣袍。'})
 +  const saveAll=button('儲存專案',()=>{if(pending()){notice.textContent='請先儲存此幀，再另存完整專案。';return}saveProject()})
-+  const undo=button('復原',()=>{if(pending()){const before=ed.wholeFrame;ed.setFrame(before===ed.clip.length?before-1:before+1);ed.setFrame(before);notice.textContent='已取消未儲存姿勢。';return}ed.undo()})
++  const sync=button('套用至遊戲',()=>{if(pending()){notice.textContent='請先儲存此幀並播放檢查。';return}void sendToGame(ed,sourceClips.get(ed.clip.id)).then(s=>notice.textContent=s).catch(e=>notice.textContent=String(e.message??e))},'primary');
++  const undo=button('復原',()=>{if(pending()){const before=ed.wholeFrame;ed.setFrame(before===ed.clip.length?before-1:before+1);ed.setFrame(before);notice.textContent='已取消未儲存姿勢。';return}ed.undo();bases.delete(ed.clip.id);edited.delete(ed.clip.id)})
 +  const fbar=h('div',{id:'frame-bar'},
 +    h('div',{class:'frame-row'},prev,play,next,count,frame),
 +    slider,
 +    h('div',{class:'frame-row'},save,check,auto,undo,saveAll),
-+    notice)
++    h('div',{class:'frame-row'},sync),notice)
 +  footer.prepend(fbar)
 +  let last=-1,lastClip=''
 +  function refresh(){
@@ -882,7 +898,7 @@
 +    if(pending()){notice.textContent='尚有 '+ed.unkeyed+' 個未儲存變更，按「儲存此幀」。';return}
 +    if(last!==ed.wholeFrame||lastClip!==ed.clip.id){last=ed.wholeFrame;lastClip=ed.clip.id;const issues=inspectFrame(ed.clip,last,ed.rig.height);notice.textContent=ed.missed.length?'固定點不可達：'+ed.missed.length+' 個。':issues.length?'偵測 '+issues.length+' 個疑似突變，可檢查此幀。':'第 '+last+' 幀；可選取關節手動修改。'}
 +  }
-+  ed.on((e)=>{if(e==='model'){ed.autoKey=false;ed.reachOf={...ed.reachOf,mode:'frame'};requestAnimationFrame(()=>view.look('keep'))}refresh()})
++  ed.on((e)=>{if(e==='model'){bases.clear();edited.clear();sourceClips.clear();for(const c of ed.clips)sourceClips.set(c.id,c);joints();ed.autoKey=false;ed.reachOf={...ed.reachOf,mode:'frame'};requestAnimationFrame(()=>view.look('keep'))}if(e==='select'&&[...joint.options].some(o=>o.value===String(ed.selected)))joint.value=String(ed.selected);refresh()})
 +  refresh();fitTimeline()
 +}
 --- /dev/null
@@ -948,3 +964,88 @@
 +++ b/public/role-catalog.json
 @@ -0,0 +1 @@
 +{"roles":[]}
+--- /dev/null
++++ b/src/core/anchor-smooth.ts
+@@ -0,0 +1,35 @@
++import { Quaternion } from 'three'
++import { blendValue, sampleTrack, sameValue } from './curve'
++import { parseTrackId, type Clip, type Track } from './types'
++export type Anchors = Map<string, Map<number, readonly number[]>>
++/** Preserve manually authored keyframes and the original action's rhythm. Gradually distribute only their corrections across adjoining intervals. */
++export function collectAnchors(before:Clip, after:Clip, frame:number, anchors:Anchors):number{
++ let count=0
++ for(const [id,track] of Object.entries(after.tracks)){
++  const prior=before.tracks[id];if(!prior?.length||!track.length)continue
++  const c=parseTrackId(id).channel;if(c!=='p'&&c!=='q')continue
++  const old=sampleTrack(prior,frame,c==='q'),now=sampleTrack(track,frame,c==='q');if(sameValue(old,now,c==='q'))continue
++  if(!anchors.has(id))anchors.set(id,new Map());anchors.get(id)!.set(frame,now);count++
++ }
++ return count
++}
++export function propagateAnchors(base:Clip,current:Clip,anchors:Anchors,blocked:(id:string,f:number)=>boolean=()=>false):{clip:Clip,changed:number,skipped:number}{
++ if(base.length!==current.length||base.fps!==current.fps)return{clip:current,changed:0,skipped:0}
++ const tracks:Record<string,Track>={...current.tracks};let changed=0,skipped=0
++ for(const [id,manual] of anchors){
++  const old=base.tracks[id],cur=current.tracks[id],q=parseTrackId(id).channel==='q';if(!old?.length||!cur?.length||!manual.size)continue
++  const marks=new Map<number,readonly number[]>([[0,sampleTrack(old,0,q)],[base.length,sampleTrack(old,base.length,q)],...manual]);const frames=[...marks.keys()].sort((a,b)=>a-b)
++  if(frames.some(f=>f<0||f>base.length))continue
++  const delta=(f:number)=>{const a=sampleTrack(old,f,q),b=marks.get(f)!;return q?new Quaternion().fromArray(a).invert().multiply(new Quaternion().fromArray(b as number[])).normalize().toArray():b.map((v,i)=>v-a[i]!)}
++  // If fixed-limb ancestors would be changed during this range, do not automatically manipulate that track.
++  if(Array.from({length:base.length+1},(_,f)=>f).some(f=>blocked(id,f))){skipped++;continue}
++  let k=0;const out=Array.from({length:base.length+1},(_,f)=>{
++   while(k<frames.length-2&&f>frames[k+1]!)k++
++   const a=frames[k]!,b=frames[Math.min(k+1,frames.length-1)]!,x=b===a?0:(f-a)/(b-a);const w=x*x*(3-2*x)
++   const amount=blendValue(delta(a),delta(b),w,q),v=sampleTrack(old,f,q)
++   const value=marks.get(f)??(q?new Quaternion().fromArray(v).multiply(new Quaternion().fromArray(amount)).normalize().toArray():v.map((n,i)=>n+amount[i]!))
++   return {f,v:[...value],e:'linear' as const}
++  });tracks[id]=out;changed++
++ }
++ return{clip:changed?{...current,tracks}:current,changed,skipped}
++}
+--- /dev/null
++++ b/test/anchor-smooth.test.ts
+@@ -0,0 +1,14 @@
++import { describe,it,expect } from 'vitest'
++import { collectAnchors,propagateAnchors,type Anchors } from '../src/core/anchor-smooth'
++import { sampleTrack } from '../src/core/curve'
++import type { Clip } from '../src/core/types'
++const base:Clip={id:'a',name:'Original [cloud]',fps:60,length:10,loop:false,pins:[],tracks:{'pelvis|p':[{f:0,v:[0,0,0],e:'linear'},{f:10,v:[10,0,0],e:'linear'}],'head|q':[{f:0,v:[0,0,0,1],e:'linear'},{f:10,v:[0,0,0,1],e:'linear'}]}}
++const change=(f:number,v:number):Clip=>({...base,tracks:{...base.tracks,'pelvis|p':[...base.tracks['pelvis|p']!.filter(x=>x.f!==f),{f,v:[v,0,0],e:'linear' as const}].sort((a,b)=>a.f-b.f)}})
++const x=(clip:Clip,f:number)=>sampleTrack(clip.tracks['pelvis|p']!,f,false)[0]!
++describe('manual anchors',()=>{
++ it('adjusts towards changed last frame, preserves original first and timing',()=>{const a:Anchors=new Map(),c=change(10,20);expect(collectAnchors(base,c,10,a)).toBe(1);const r=propagateAnchors(base,c,a);expect(x(r.clip,0)).toBe(0);expect(x(r.clip,5)).toBe(10);expect(x(r.clip,10)).toBe(20);expect(r.clip.tracks['head|q']).toBe(base.tracks['head|q'])})
++ it('preserves an edited middle and returns naturally to original endpoint',()=>{const a:Anchors=new Map(),c=change(5,15);collectAnchors(base,c,5,a);const r=propagateAnchors(base,c,a);expect(x(r.clip,0)).toBe(0);expect(x(r.clip,5)).toBe(15);expect(x(r.clip,10)).toBe(10);expect(x(r.clip,2)).toBeGreaterThan(2);expect(x(r.clip,8)).toBeGreaterThan(8)})
++ it('preserves multiple manually saved anchors',()=>{const a:Anchors=new Map();collectAnchors(base,change(3,7),3,a);collectAnchors(base,change(7,12),7,a);const r=propagateAnchors(base,base,a);expect(x(r.clip,3)).toBe(7);expect(x(r.clip,7)).toBe(12);expect(x(r.clip,10)).toBe(10)})
++ it('does not automatically change a pinned chain',()=>{const a:Anchors=new Map(),c=change(10,20);collectAnchors(base,c,10,a);const r=propagateAnchors(base,c,a,(_,f)=>f===5);expect(r.clip).toBe(c);expect(r.skipped).toBe(1)})
++ it('handles rotation with normalized slerp and exact anchor',()=>{const t=[0,Math.SQRT1_2,0,Math.SQRT1_2],c:Clip={...base,tracks:{...base.tracks,'head|q':[{f:0,v:[0,0,0,1],e:'linear'},{f:10,v:t,e:'linear'}]}};const a:Anchors=new Map();collectAnchors(base,c,10,a);const r=propagateAnchors(base,c,a);expect(sampleTrack(r.clip.tracks['head|q']!,10,true)).toEqual(t);expect(Math.hypot(...sampleTrack(r.clip.tracks['head|q']!,5,true))).toBeCloseTo(1)})
++})
+--- /dev/null
++++ b/src/app/game-sync.ts
+@@ -0,0 +1,27 @@
++import { Quaternion } from 'three'
++import { sampleTrack, sameValue } from '../core/curve'
++import type { Clip } from '../core/types'
++import { parseTrackId } from '../core/types'
++import type { Editor } from './editor'
++import { zhText } from './zh-TW'
++interface Target { modelSha256:string; modelFileName:string; gameUrl:string }
++async function verifiedTarget(ed:Editor):Promise<Target>{
++ const r=await fetch(new URL('motion-target.json',location.href));if(!r.ok)throw Error('尚未設定本專案的已驗證遊戲回寫入口。');const t=await r.json() as Target;const url=new URL(t.gameUrl);if(url.protocol!=='https:'||!url.hostname.endsWith('.chatgpt.site')||url.username||url.password||url.hash||url.search||!ed.model.file.data||!/^([a-f0-9]{64})$/.test(t.modelSha256)||t.modelFileName!==ed.model.file.name)throw Error('遊戲回寫入口或模型不符。');const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',ed.model.file.data))].map(n=>n.toString(16).padStart(2,'0')).join('');if(hash!==t.modelSha256)throw Error('角色來源雜湊不符，已停止。');return t
++}
++const BONE=/^(pelvis|spine|neck|head|(?:arm|fore|hand|thigh|shin|shoe|panel|tie|belt)(?:-1|1)|(?:digit|end)(?:-1|1)[0-4])$/
++export async function sendToGame(ed:Editor,base:Clip|undefined):Promise<string>{
++ const clip=ed.clip,id=clip.name.match(/\[([A-Za-z]+)\]$/)?.[1]
++ if(!base||!id||ed.rig.nodes.length!==42||!ed.rig.nodes.every(n=>BONE.test(n.label)))throw Error('目前角色並非已驗證的舊版張三豐；不可直接改寫遊戲。')
++ if(clip.length!==base.length||clip.fps!==base.fps||clip.pins.length||clip.length>240)throw Error('本版直接套用需保留原幀數與 FPS，且不能含未烘焙的固定點。請先另存專案。')
++ const target=await verifiedTarget(ed)
++ const tracks:Record<string,number[][]>={};for(const [key,t] of Object.entries(clip.tracks)){
++  const o=base.tracks[key];const {node,channel}=parseTrackId(key);const n=ed.rig.nodes[ed.rig.byKey.get(node)??-1];if(!o||!n||!BONE.test(n.label)||(channel!=='q'&&channel!=='p'))continue
++  const q=channel==='q';let changed=false;const frames=Array.from({length:clip.length+1},(_,f)=>{const a=sampleTrack(o,f,q),b=sampleTrack(t,f,q);if(!sameValue(a,b,q))changed=true;return(q?new Quaternion().fromArray(a).invert().multiply(new Quaternion().fromArray(b)).normalize().toArray():b.map((v,k)=>v-a[k]!)).map(v=>Math.round(v*1e5)/1e5)})
++  if(changed)tracks[n.label+'|'+channel]=frames
++ }
++ const n=Object.keys(tracks).length;if(!n)throw Error('此招式沒有已儲存的骨架變更。')
++ if(!confirm('即將將「'+zhText(clip.name)+'」的 '+n+' 個骨架軌道傳至你的私人遊戲試玩版（'+new URL(target.gameUrl).hostname+'）。先確認已播放檢查。遊戲內還會再詢問一次，正式版不會改動。'))return '已取消，尚未傳入遊戲。'
++ const doc={version:1,source:target.modelSha256,id,frames:clip.length,fps:clip.fps,tracks};const compressed=new Uint8Array(await new Response(new Blob([JSON.stringify(doc)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())
++ let binary='';for(const b of compressed)binary+=String.fromCharCode(b);const payload=btoa(binary).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');if(payload.length>220000)throw Error('此招式資料超過直接套用上限，請另存專案。')
++ const url=target.gameUrl+'#motion-update='+payload;location.assign(url);return '正在開啟遊戲確認頁…'
++}
