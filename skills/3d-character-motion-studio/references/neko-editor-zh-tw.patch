@@ -1,0 +1,773 @@
+--- a/index.html
++++ b/index.html
+@@ -1,10 +1,10 @@
+ <!doctype html>
+-<html lang="en">
++<html lang="zh-Hant-TW">
+   <head>
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1" />
+     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src blob: 'self'; img-src 'self' blob: data:; connect-src 'self' blob: data: ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'" />
+-    <title>Neko Animation</title>
++    <title>貓步動畫 Neko｜繁體中文</title>
+     <link rel="icon" href="./icon.png" />
+   </head>
+   <body>
+--- a/package.json
++++ b/package.json
+@@ -8,15 +8,10 @@
+   "author": "Neko Legends",
+   "homepage": "https://github.com/neko-legends/neko-animation",
+   "type": "module",
+-  "bin": { "neko-animation": "bin/neko-animation.mjs" },
+-  "main": "electron/main.js",
+   "scripts": {
+     "dev": "vite",
+     "build": "tsc --noEmit && vite build",
+-    "test": "vitest run",
+-    "e2e": "node test/e2e/run.mjs && node test/e2e/agent.mjs",
+-    "desktop": "npm run build && electron .",
+-    "dist": "npm run build && electron-builder --linux AppImage --publish never"
++    "test": "vitest run"
+   },
+   "dependencies": {
+     "@pixiv/three-vrm": "3.7.0",
+@@ -24,41 +19,13 @@
+     "three": "0.188.0"
+   },
+   "devDependencies": {
+-    "@types/node": "^22.0.0",
++    "@types/node": "22.19.15",
+     "@types/three": "0.188.0",
+-    "electron": "45.8.2",
+-    "electron-builder": "26.18.0",
+-    "playwright-core": "1.66.1",
+     "typescript": "7.1.2",
+     "vite": "8.4.6",
+     "vitest": "5.1.2"
+   },
+   "engines": {
+     "node": ">=22"
+-  },
+-  "build": {
+-    "appId": "com.nekolegends.animation",
+-    "productName": "Neko Animation",
+-    "executableName": "neko-animation",
+-    "artifactName": "Neko-Animation_${version}_amd64.${ext}",
+-    "directories": {
+-      "output": "release"
+-    },
+-    "files": [
+-      "dist/**/*",
+-      "electron/**/*",
+-      "assets/icon.png",
+-      "package.json",
+-      "LICENSE",
+-      "!node_modules/**/*"
+-    ],
+-    "linux": {
+-      "target": [
+-        "AppImage"
+-      ],
+-      "category": "Graphics",
+-      "icon": "assets/icon.png",
+-      "synopsis": "Animate rigged 3D models with a timeline, IK and pins"
+-    }
+   }
+ }
+--- a/src/app/dom.ts
++++ b/src/app/dom.ts
+@@ -1,17 +1,19 @@
++import { zhText } from './zh-TW'
+ type Child = Node | string | null | undefined | false
+ type Props = Record<string, unknown>
+ 
+ /** Small element builder. Text always goes in as text, so names from model files cannot inject HTML. */
+ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+   const el = document.createElement(tag)
+-  for (const [k, v] of Object.entries(props)) {
++  for (const [k, raw] of Object.entries(props)) {
++    const v = typeof raw === "string" && ["title", "aria-label", "placeholder"].includes(k) ? zhText(raw) : raw
+     if (v === undefined || v === null) continue
+     if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v as EventListener)
+     else if (k === 'class') el.className = String(v)
+     else if (k in el && k !== 'list') (el as unknown as Props)[k] = v
+     else el.setAttribute(k, String(v))
+   }
+-  for (const c of children) if (c) el.append(c)
++  for (const c of children) if (c) el.append(typeof c === "string" && props.role !== "treeitem" ? zhText(c) : c)
+   return el
+ }
+ 
+@@ -46,7 +48,7 @@
+ let toastTimer = 0
+ export function toast(text: string, bad = false): void {
+   const el = document.getElementById('toast')!
+-  el.textContent = text
++  el.textContent = zhText(text)
+   el.className = bad ? 'show bad' : 'show'
+   clearTimeout(toastTimer)
+   toastTimer = window.setTimeout(() => { el.className = '' }, bad ? 7000 : 3200)
+--- a/src/app/main.ts
++++ b/src/app/main.ts
+@@ -1,3 +1,5 @@
++import { installReviewPanel } from './review-panel'
++import { zhText, localizeDynamic } from './zh-TW'
+ import '../style.css'
+ import { checkState } from '../core/project'
+ import { call, tools, type App } from '../agent/commands'
+@@ -19,6 +21,7 @@
+ const desktop = (window as unknown as { nekoDesktop?: Desktop }).nekoDesktop
+ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
+ 
++localizeDynamic(document.body)
+ const ed = new Editor()
+ const view = start3d()
+ const timeline = new Timeline($('timeline'), ed)
+@@ -39,7 +42,7 @@
+ function baseName(): string { return ed.model.file.name.replace(/\.[^.]+$/, '') }
+ const say = (e: unknown): void => toast(e instanceof Error ? e.message : String(e), true)
+ /** Opening something else replaces the work on screen, so ask first if it was never saved to a file. */
+-const mayReplace = (): boolean => !ed.dirty || window.confirm('Your animation has changes that are not saved to a file. Open something else anyway?')
++const mayReplace = (): boolean => !ed.dirty || window.confirm(zhText('Your animation has changes that are not saved to a file. Open something else anyway?'))
+ 
+ async function openData(name: string, data: ArrayBuffer): Promise<void> {
+   if (extension(name) === 'nekoanim') await ed.openProject(new Uint8Array(data), view.renderer)
+@@ -180,7 +183,7 @@
+       el.title = label ? `${word}: ${label}` : word
+       el.setAttribute('aria-label', el.title)
+     }
+-    document.title = `${ed.dirty ? '• ' : ''}${baseName()} – Neko Animation`
++    document.title = `${ed.dirty ? '• ' : ''}${baseName()} – 貓步動畫 Neko`
+   }
+   ed.on((e) => { if (e === 'doc' || e === 'model' || e === 'saved') run() })
+   run()
+@@ -351,6 +354,7 @@
+ }
+ 
+ await Promise.all([restore(), applyTheme()])
++installReviewPanel(ed, openData, mayReplace)
+ timeline.fit()
+ requestAnimationFrame(loop)
+ document.body.classList.add('ready')
+--- a/src/app/timeline.ts
++++ b/src/app/timeline.ts
+@@ -1,3 +1,4 @@
++import { zhText } from './zh-TW'
+ import { keyName, parseKeyName, pinEnd } from '../core/clip'
+ import { easeTime, sameValue } from '../core/curve'
+ import { readName } from '../core/names'
+@@ -391,7 +392,7 @@
+           ctx.globalAlpha = 1
+           ctx.fillStyle = c.text
+           const label = q.bone === null ? 'gone' : (ed.rig.nodes[ed.rig.byKey.get(q.bone) ?? -1]?.label ?? q.bone).replace(/^mixamorig\d*:/, '')
+-          if (b - a > 34) ctx.fillText(short(ctx, label, b - a - 14), Math.max(a, LABELS) + 7, mid)
++          if (b - a > 34) ctx.fillText(short(ctx, zhText(label), b - a - 14), Math.max(a, LABELS) + 7, mid)
+         })
+         return
+       }
+@@ -410,7 +411,7 @@
+           ctx.fill()
+           ctx.globalAlpha = 1
+           ctx.fillStyle = c.bg
+-          if (b - a > 60) ctx.fillText('pinned', Math.max(a, LABELS) + 8, mid)
++          if (b - a > 60) ctx.fillText(zhText('pinned'), Math.max(a, LABELS) + 8, mid)
+           ctx.fillRect(a + 2, y + 6, 2, ROW - 13)
+           ctx.fillRect(b - 4, y + 6, 2, ROW - 13)
+         }
+@@ -502,7 +503,7 @@
+       ctx.fillStyle = on ? c.accent : row.kind === 'track' ? c.dim : c.text
+       const indent = row.kind === 'track' ? 28 : row.kind === 'group' ? 22 : 10
+       if (row.kind === 'group') ctx.fillText(this.open.has(row.group!) ? '▾' : '▸', 8, y + ROW / 2)
+-      ctx.fillText(short(ctx, row.label, LABELS - indent - 8), indent, y + ROW / 2)
++      ctx.fillText(short(ctx, zhText(row.label), LABELS - indent - 8), indent, y + ROW / 2)
+     })
+     ctx.restore()
+     ctx.fillStyle = c.line
+--- a/src/app/load.ts
++++ b/src/app/load.ts
+@@ -47,6 +47,26 @@
+   return out
+ }
+ 
++
++// Verified adapter for the 42-joint legacy Sanfeng game rig only. The actual
++// GLB node names, skin weights, transform channels and clip IDs are untouched.
++function sanfengLegacyBones(root: Object3D): Map<HumanSlot, Object3D> | undefined {
++  const bones = new Map<string, Object3D>()
++  root.traverse(o => { if ((o as Object3D & { isBone?: boolean }).isBone) bones.set(o.name, o) })
++  const signature = ['pelvis','spine','neck','head', ...['-1','1'].flatMap(k => ['arm','fore','hand','thigh','shin','shoe','panel','tie','belt'].map(p => p+k).concat([0,1,2,3,4].flatMap(d=>['digit'+k+d,'end'+k+d])))]
++  if (bones.size !== 42 || signature.length !== 42 || signature.some(n=>!bones.has(n))) return undefined
++  const out = new Map<HumanSlot,Object3D>()
++  const set = (slot:HumanSlot,n:string) => out.set(slot,bones.get(n)!)
++  set('center:hips','pelvis'); set('center:spine1','spine'); set('center:neck','neck'); set('center:head','head')
++  for (const [side,k] of [['left','1'],['right','-1']] as const) {
++    for (const [part,n] of [['upperArm','arm'],['lowerArm','fore'],['hand','hand'],['upperLeg','thigh'],['lowerLeg','shin'],['foot','shoe']] as const) set(`${side}:${part}`,n+k)
++    for (const [i,finger] of ['index','middle','ring','little','thumb'].entries()) {
++      set(`${side}:${finger}1` as HumanSlot,'digit'+k+i); set(`${side}:${finger}2` as HumanSlot,'end'+k+i)
++    }
++  }
++  return out
++}
++
+ export function mannequinModel(): LoadedModel {
+   return { file: { name: 'Mannequin' }, rig: buildRig(makeMannequin()), clips: [], unit: 100 }
+ }
+@@ -70,7 +90,7 @@
+     const gltf = await loader.parseAsync(file.data, '')
+     const vrm = gltf.userData.vrm as VRM | undefined
+     if (vrm) VRMUtils.rotateVRM0(vrm)
+-    const rig = buildRig(gltf.scene, gltf.animations, vrm ? vrmBones(vrm) : undefined)
++    const rig = buildRig(gltf.scene, gltf.animations, vrm ? vrmBones(vrm) : sanfengLegacyBones(gltf.scene))
+     const nodeOf = (o: Object3D): number | undefined => {
+       for (let p: Object3D | null = o; p; p = p.parent) {
+         const n = gltf.parser.associations.get(p)?.nodes
+--- a/src/style.css
++++ b/src/style.css
+@@ -12,7 +12,7 @@
+   --line: color-mix(in srgb, var(--bg) 82%, var(--text));
+   --dim: color-mix(in srgb, var(--text) 66%, var(--bg));
+   --key: color-mix(in srgb, var(--text) 78%, var(--accent));
+-  font: 13px/1.4 system-ui, 'Noto Sans', sans-serif;
++  font: 13px/1.4 system-ui, 'Noto Sans TC', 'Noto Sans CJK TC', 'Microsoft JhengHei', sans-serif;
+ }
+ * { box-sizing: border-box; }
+ [hidden] { display: none !important; }
+@@ -180,3 +180,29 @@
+   #left { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); }
+   #right { display: none; }
+ }
++
++#motion-review { width: min(670px, 90vw); max-height: 84vh; }
++.review-motions { max-height: 48vh; overflow: auto; display: grid; gap: 8px; }
++.review-motion-row { display:grid; grid-template-columns: minmax(150px, 1fr) auto auto; align-items:center; gap: 8px; }
++.review-motion-row button { text-align:left; white-space: normal; }
++
++.mobile-panel-controls { display: none; }
++@media (max-width: 720px) {
++  :root { font-size: 13px; }
++  #top, #transport { padding: 5px; gap: 4px; row-gap: 4px; }
++  #top .group { flex-wrap: wrap; }
++  #top input[type='text'] { width: 98px; }
++  #top button, #transport button, .viewbar button { min-height: 32px; padding-inline: 6px; }
++  main { position: relative; display: block; min-height: 160px; }
++  #view { height: 100%; width: 100%; }
++  #left, #right { position: absolute; z-index: 5; top: 0; bottom: 0; width: min(290px, 84vw); display: none; background: var(--panel); }
++  #left { left:0 } #right { right:0 }
++  body[data-mobile-panel=left] #left, body[data-mobile-panel=right] #right { display:flex; }
++  .mobile-panel-controls { display: flex; gap: 4px; flex-wrap: wrap; }
++  #timeline { height: clamp(100px, 20dvh, 180px); }
++  .viewbar { gap: 3px; top: 3px; left: 3px; }
++  #motion-review { width: 96vw; max-width: 96vw; padding: 9px; }
++  .review-motion-row { grid-template-columns: minmax(95px, 1fr) auto; }
++  .review-motion-row .hint { grid-column: 1; font-size: 12px; }
++  .review-motion-row select { grid-column: 2; grid-row: span 2; }
++}
+--- /dev/null
++++ b/src/app/zh-TW.ts
+@@ -0,0 +1,410 @@
++// Traditional Chinese UI layer. Original identifiers, file names, bone names,
++// clip IDs, option values, serialization, and core animation code stay unchanged.
++const translations = `Neko Animation	貓步動畫 Neko
++Open	開啟
++Import	匯入
++Mannequin	人體模型
++Ninja	忍者
++Save	儲存
++New	新增
++Duplicate	複製
++Delete	刪除
++Help	說明
++Export	匯出
++This one only	僅匯出此招
++Animation	動畫
++Animation name	動畫名稱
++Rename this animation	重新命名動畫
++Export as	匯出格式
++What kind of file to export	選擇匯出檔案格式
++FBX, animation only	FBX（僅動畫）
++Undo	復原
++Redo	重做
++Front	正面
++Side	側面
++Back	背面
++Top	俯視
++Fit	適應視窗
++Bones	骨架
++Body	身體
++Follow	跟隨
++Ghosts	前後殘影
++Trail	動作軌跡
++Skeleton	骨架標記
++Hands	雙手
++Picture	姿勢參考
++Hands and feet	手腳控制
++Left hand	左手
++Right hand	右手
++Left foot	左腳
++Right foot	右腳
++Pin	固定
++Pinned	已固定
++pinned	已固定
++Keep angle while dragging	拖曳時維持角度
++Find a bone	搜尋骨骼
++Select	選取
++Nothing selected	尚未選取骨骼
++Pose	姿勢
++Copy	複製
++Paste	貼上
++Rest	回復初始姿勢
++Flip	左右鏡像
++Left → right	左→右
++Right → left	右→左
++Action	動作工具
++Spin or flip	旋轉／翻身
++Speed	速度
++Pause on a hit	命中停頓
++Cut out	擷取區段
++Travel	移動距離
++Face another way	改變朝向
++Borrow from another	疊加其他動作
++Join another	接續其他動作
++Hold still	暫停局部動作
++Find the fastest moment	尋找速度峰值
++Action tool	動作工具
++Frames	影格
++First frame	第一影格
++Last frame	最後影格
++to	至
++All	全部
++Kind of spin	旋轉方式
++Turn round	原地轉身
++Backflip	後空翻
++Front flip	前空翻
++Side flip	側空翻
++Turns	圈數
++Lean °	傾角°
++Lean to °	傾斜方向°
++Hop m	躍起高度 m
++Forward m	前移 m
++Speed %	速度 %
++Ease	緩動
++Travel %	位移 %
++Degrees	角度
++Other animation	其他動畫
++Part of the body	身體部位
++Its frame	起始影格
++For	影格數
++Blend	混合影格
++Catch up	追上影格
++Match facing	對齊朝向
++Go there	跳至影格
++Apply	套用
++No other animation	沒有其他動畫
++Hand shape	手型
++Shape the fingers	編輯手指
++Choose…	選擇…
++Left	左側
++Right	右側
++Look	查看
++Close	關閉
++Copy →	複製→
++← Copy	←複製
++Spread	張開
++Props	道具
++Add sword	新增劍
++Add model…	新增模型…
++Model to hold	持握模型
++Size	大小
++Close hand	握緊
++Move here	移至此處
++Remove	移除
++Leave here	留在此處
++Hide	隱藏
++Always	全程保留
++Find a face shape	搜尋表情形狀鍵
++Move	移動
++Rotate	旋轉
++Reset	重設
++Key	關鍵影格
++Turn	旋轉
++Place	位置
++Remove IK limb	移除 IK 肢體
++Make IK limb	建立 IK 肢體
++Hold angle too	同時固定角度
++Ease frames	緩動影格
++Auto-key	自動關鍵影格
++Key pose	關鍵姿勢
++This frame	僅此影格
++Around it, fading	周圍影格逐漸衰減
++Chosen frames, added	選取影格疊加
++Chosen frames, held	選取影格固定
++Fade	衰減
++Easing	緩動曲線
++Tween	補間
++Auto curve	自動曲線
++Ease in and out	雙向緩動
++Start slow, end fast	先慢後快
++Start fast, end slow	先快後慢
++Even speed	等速
++Hold, then jump	保持後跳轉
++Mixed	混合
++Animation tools	動畫工具
++Tools…	工具…
++Make the end match the start	首尾循環一致
++Stay in place	原地動作
++Simplify keys	精簡關鍵影格
++Fit timeline to window	時間軸適應視窗
++Loop	循環
++In-between	中間姿勢
++All keys	全部關鍵影格
++Left hand pin	左手固定
++Right hand pin	右手固定
++Left foot pin	左腳固定
++Right foot pin	右腳固定
++Spine and head	脊椎與頭部
++Left arm	左臂
++Right arm	右臂
++Left fingers	左手指
++Right fingers	右手指
++Left leg	左腿
++Right leg	右腿
++Face	表情
++Other	其他
++Idle	待機
++Walk	行走
++Run	奔跑
++Slash	揮斬
++Greeting	招呼
++Count to five	數到五
++How it works	操作方式
++Cancel	取消
++Start over	重新開始
++Reset points	重設標記點
++Pose from a picture	從圖片設定姿勢
++Close picture	關閉參考圖
++Add picture	新增圖片
++Open skeleton	開啟骨架
++Save as PNG	儲存 PNG
++Save as JSON	儲存 JSON
++Picture with the coloured skeleton	含彩色骨架的參考圖片
++Side the picture shows	圖片視角
++Close hands	關閉手部面板
++No arms or legs found by name. Select the last bone of a limb and press “Make IK limb” on the right.	無法依名稱識別手腳。請選取肢體末端骨骼，在右側按「建立 IK 肢體」。
++Click a joint, or the body itself, to select a bone. Drag the square handles to move hands and feet.	點選關節或身體以選取骨骼，拖曳方形控制點來移動手腳。
++Too far to reach on this frame. Move the body closer.	此影格超出肢體可達範圍，請將身體靠近。
++While you drag a hand or foot with IK, it keeps facing the same way	透過 IK 拖曳手腳時，保持原來的朝向
++IK: drag the hand or foot and the whole limb follows (I)	IK 逆向運動學：拖曳手腳，整條肢體會跟隨（I）
++Pin: hold it exactly here from this frame on (P). Press again on a later frame to let go.	從此影格固定在此位置（P），在後面的影格再按一次解除。
++Also hold which way it faces	也固定肢體朝向
++Remove this pin completely	完全移除此固定點
++Open a model or a project (Ctrl+O). You can also drop a file anywhere.	開啟模型或專案（Ctrl+O），也可拖入檔案。
++Add animations from FBX, GLB or VRM files to this character (Ctrl+I). The files can be made for a different skeleton.	匯入 FBX、GLB 或 VRM 動畫（Ctrl+I），支援不同骨架轉移。
++Start with the built-in mannequin	使用內建練習人偶
++Start with the ninja, her sword and a few animations. Free to use (MIT)	使用內建忍者、道具與範例動畫（MIT）
++Save the animation and model as one project file (Ctrl+S)	模型與動畫一併儲存成專案（Ctrl+S）
++New empty animation	新增空白動畫
++Copy this animation	複製此動畫
++Delete this animation	刪除此動畫
++Shortcuts and tips (?)	快捷鍵與操作提示（?）
++Export all animations in one file	將所有動畫匯出成一個檔案
++Export only the animation you are looking at	只匯出目前動畫（其餘動畫不會包含在此匯出檔）
++Show bones and handles (B)	顯示骨骼與控制點（B）
++Show the model itself	顯示角色本體
++The camera moves along with a character that travels	鏡頭跟隨角色位移
++See the previous key (pink) and next key (green) behind the pose (G)	顯示上一個（粉）與下一個（綠）關鍵姿勢（G）
++Draw the path of the selected bone (T)	顯示所選骨骼的軌跡（T）
++The coloured OpenPose skeleton. Drag its dots to pose (O)	彩色 OpenPose 骨架，拖曳標記點調整姿勢（O）
++Shape the fingers of each hand (H)	編輯雙手手指（H）
++Pose from a picture (R)	依圖片調整姿勢（R）
++Play (Space)	播放／暫停（空白鍵）
++First frame (Home)	第一影格（Home）
++Previous key (,)	上一個關鍵影格（,）
++Next key (.)	下一個關鍵影格（.）
++Last frame (End)	最後影格（End）
++Auto-key: every change is saved at the current frame. Off: change freely, then press K to keep it.	自動關鍵影格：每次變更皆儲存於當前影格；關閉時按 K 儲存。
++What a change counts for	變更套用範圍
++What a change of pose counts for. Recorded motion has a key on every frame, so use one of the wider choices to correct it.	選擇姿勢調整的套用範圍；錄製動畫每影格皆有關鍵點，宜使用較廣範圍修正。
++Save the whole pose at this frame (K)	儲存此影格完整姿勢（K）
++Save only this bone at this frame (Shift+K)	僅儲存此骨骼的當前影格（Shift+K）
++Delete the selected keys (Del)	刪除選取的關鍵影格（Del）
++How the motion here travels from one key pose to the next	設定關鍵姿勢之間的動作速度變化
++How the selected keys travel to the next key	設定選取關鍵影格至下一關鍵影格的緩動
++In-between: go to a frame between two key poses first	補間：請先跳至兩個關鍵姿勢之間
++The 3D view could not start	無法啟動 3D 視窗
++Neko Animation needs WebGL 2, which uses your graphics card. Check that graphics acceleration is on and the graphics driver is up to date, then open the app again.	Neko 需要顯示卡支援 WebGL 2。請確認硬體加速已開啟、驅動程式已更新，再開啟程式。
++Your animation has changes that are not saved to a file. Open something else anyway?	動畫有尚未存檔的變更，仍要開啟其他檔案嗎？
++This model has no skeleton, so it cannot be animated, but your character can hold it.	此模型沒有骨架，無法製作動畫，但可用作角色持握的道具。
++Put it in the right hand	放到右手
++This file has a character and an animation in it.	此檔案含角色與動畫。
++Open the character	開啟角色
++Move (W)	移動（W）
++Rotate (E)	旋轉（E）
++Back to how the model was made	恢復模型初始狀態
++Back to the pose the model was made in	恢復初始姿勢
++Lets you drag this bone and have the two bones above it follow. Good for tails, wings and animal legs.	拖曳此骨骼使上方兩節骨骼跟隨，適用於尾巴、翅膀及動物腿部。
++An IK limb needs two bones above the one you picked.	IK 肢體需包含所選骨骼上方的兩節骨骼。
++Paste the copied pose here	貼上已複製的姿勢
++Copy the whole pose	複製完整姿勢
++Pose copied	已複製姿勢
++Keys copied	已複製關鍵影格
++Swap left and right	交換左右
++Copy the left side onto the right	將左側姿勢複製至右側
++Copy the right side onto the left	將右側姿勢複製至左側
++Open both hands and pull each finger into shape (H)	開啟雙手視窗，逐指調整形狀（H）
++Put a sword in the right hand, or on the bone you selected	將劍放入右手或所選骨骼
++Hold a GLB or FBX of your own in the right hand, or on the bone you selected	將自己的 GLB／FBX 道具放入右手或所選骨骼
++Choose the frames first: hold Shift and drag along the ruler.	請先按 Shift 並拖曳時間軸選取影格範圍。
++Select the bone it should be on first, like the hips.	請先選擇道具所附著的骨骼，例如骨盆。
++In its usual place for this whole animation again	恢復此動畫全程的正常附著位置
++In a hand: X sideways, Y along the handle, Z towards the knuckles. In metres.	手部座標：X 橫向、Y 沿握柄、Z 朝指節；單位為公尺。
++In degrees. Y rolls it in the hand.	單位為度；Y 軸在手掌中旋轉道具。
++Close the fingers around it for this whole animation	整段動畫的手指持握道具
++It is not in a hand with fingers.	道具不在具有手指骨骼的手中。
++Hang it on the bone you selected	附著在已選取骨骼
++Select a bone first.	請先選取骨骼。
++Take it off	卸下道具
++For the chosen frames, leave it on the selected bone, like a sword in its scabbard until it is drawn. Choose frames with Shift on the ruler.	指定影格把道具留在所選骨骼。按 Shift 拖曳時間軸選取影格。
++For the chosen frames it is gone, like a knife that was thrown	在指定影格隱藏道具。
++This animation does not travel.	此動畫沒有根節點位移。
++Turns the whole body over the chosen frames. Arms and legs keep doing what they do.	旋轉選取影格的全身，手腳保留原來的局部動作。
++Plays the chosen frames faster or slower.	調整選取影格的播放速度。
++Everything stops on this frame for a moment, so a hit has weight.	在此影格短暫停格，強化打擊動畫的節奏。
++Keeps the chosen frames and drops the rest.	只保留選取影格，移除其餘部分。
++Makes the body cover more or less ground. 0 stays on the spot.	調整全身位移距離；0 表示原地不動。
++Turns the whole animation, with the path it takes, about the spot where it starts.	以起點為基準旋轉整段動畫與移動路徑。
++Part of the body does what it does in another animation, starting at the current frame.	從目前影格開始疊加其他動畫的局部動作。
++Plays another animation after this one, from the place where this one ends.	從目前動畫的終點接續另一段動畫。
++Part of the body waits during the chosen frames and then catches up. Good for keeping a blade out in a spin.	讓特定身體部位在選取影格暫停，之後再接回原動作。
++Goes to the frame where the selected bone, or the prop in hand, moves fastest. That is where a hit or a throw belongs.	跳至所選骨骼或手中道具速度最高的影格。
++Work on the whole animation	套用整段動畫
++Or hold Shift and drag along the ruler of the timeline	或按住 Shift 並拖曳時間軸選取範圍
++Minus goes the other way	負值代表反方向
++Tips the whole circle, so a blade rises and falls as it goes round	傾斜旋轉平面，使動作沿傾斜方向旋轉
++Which way the head goes: 0 ahead, 90 to its left, 180 back	傾斜方向：0 向前、90 向左、180 向後
++How much higher the body goes halfway	動作中段身體上升高度
++Minus goes back	負值為後移
++50 is half as fast, 200 is twice as fast	50 為半速，200 為兩倍速
++Frames at each end over which the speed changes	兩端加減速的影格數
++How long it stops	停頓的影格數
++100 is as it is	100 為原始位移
++Plus turns to the character's left	正值朝角色左側轉
++Frame of the other animation to begin with	另一段動畫的起始影格
++How many frames of the other animation	使用另一段動畫的影格數
++Frames in which one turns into the other	兩段動作過渡的影格數
++Frames it takes to catch up afterwards	局部動作追上原動作所需影格
++Turns the other one so the hips face the same way where they meet	調整下一段動畫，使銜接處骨盆朝向一致。
++There is no other animation yet. Import one, or press Duplicate.	尚無其他動畫；請匯入或按複製。
++That part was not found on this model.	此模型沒有找到該身體部位。
++Choose the frames to keep: hold Shift and drag along the ruler.	按住 Shift 並拖曳時間軸以選取要保留的影格。
++Choose the frames to wait: hold Shift and drag along the ruler.	按住 Shift 並拖曳時間軸以選取暫停範圍。
++Add a picture of a pose to this frame, then drag the coloured dots onto the body in it. The character takes the pose. Add the pose it should end in on a later frame, and the app fills in the frames between.	在當前影格加入姿勢參考圖，將彩色標記拖到相應身體關節。後方影格再加入終點姿勢，可自動補間。
++Drag a dot onto its place. Scroll on it to bring it nearer or further.	拖曳標記點定位；使用滾輪調整深度。
++Put the dots back where the character stands now	將標記點恢復到角色目前姿勢
++Take this picture away. The pose stays.	移除參考圖，保留姿勢。
++Put a picture of a pose on this frame	在此影格加入姿勢圖
++Take the pose from a coloured skeleton: OpenPose JSON, or a picture of one	以 OpenPose JSON 或彩色骨架圖片設定姿勢
++The coloured skeleton of this frame on black, for image tools such as ControlNet	匯出此影格黑底彩色骨架供 ControlNet 等圖像工具使用。
++The same skeleton as OpenPose JSON	將同一骨架儲存成 OpenPose JSON
++This model has no finger bones.	此模型沒有手指骨骼。
++This .gltf keeps its data in separate files. Please export it as one .glb file.	此 GLTF 使用外部資料檔，請先匯出為單一 GLB。
++The picture could not be made.	無法產生圖片。
++The graphics driver stopped answering, so there is no picture. Try again.	顯示卡驅動程式沒有回應，無法產生圖片，請再試一次。
++Play or pause	播放或暫停
++One frame back or forward (Shift: ten)	逐影格前後移動（Shift：十格）
++Previous or next key	上一／下一個關鍵影格
++First or last frame	第一／最後影格
++Import animations from other files	從其他檔案匯入動畫
++Save the whole pose (Shift+K: only the selected bone)	儲存全身姿勢（Shift+K：僅所選骨骼）
++Move or rotate	移動或旋轉
++IK on or off for the selected limb	切換所選肢體的 IK
++Pin or let go of the selected hand or foot	固定或解除所選手腳
++Delete the selected keys	刪除所選關鍵影格
++Copy and paste keys, or the whole pose if no keys are selected	複製及貼上關鍵影格，未選取則操作整個姿勢
++Undo and redo	復原及重做
++Bones, ghosts, trail	骨骼、殘影、軌跡
++Hands: shape the fingers	雙手：編輯手指
++Coloured skeleton, pose from a picture	彩色骨架／依圖設定姿勢
++Front, side, back, top, fit	正面、側面、背面、俯視、適應視窗
++Zoom the timeline	縮放時間軸
++On the ruler: choose frames for the Action tools (Esc: none)	在時間軸上選取動作影格範圍（Esc 取消）
++Go to a frame on the timeline and pose the character. Each change is saved there as a key.	在時間軸選擇影格並調整角色姿勢；每次變更可儲存為關鍵影格。
++You only make the poses that matter: the app fills in the frames between.	只需設定重要姿勢，程式會自動補間。
++chooses how: “Start slow, end fast” for a strike, “Start fast, end slow” for a landing. Its slider adds a pose between two others.	可選擇先慢後快、先快後慢等節奏；滑桿可加入兩姿勢之間的新姿勢。
++Drag a square handle to move a hand or foot. With	拖曳方形控制點移動手腳，啟用
++on, the whole arm or leg follows. Drag a knee or elbow to swing it.	後整條手臂或腿部會跟隨，可拖曳肘膝調整方向。
++a foot and it stays exactly there while you move the body. Go to a later frame and press Pin again to let go. Drag the ends of the bar in the timeline to change when.	腳部後移動身體時仍保持位置；後方影格再按固定即可解除，拖曳時間軸固定區段可調整起訖。
++opens a panel with both hands. Pull a fingertip down to close the finger and sideways to spread it.	可開啟雙手視窗，拖曳指尖握緊或張開。
++poses the character like a picture: lay the coloured dots over the body in it. Put one picture on the first frame and one on the last, and the app makes the move between.	可依圖片調整人物姿勢：將標記點放到關節上，在首尾影格分別設定姿勢就能自動補間。
++shows the same dots on the character, and you can drag them there too.	在角色上顯示同樣的標記點，可直接拖曳。
++adds animations from other files to this character, even when they were made for a different skeleton. Under Props you can put a sword or your own model in a hand.	可將其他檔案的動畫匯入目前角色，即使來源骨架不同也可轉移。道具區可加入手持模型。
++is for fights and stunts: choose frames with Shift on the ruler, then spin, flip, speed up, pause on a hit, or build one move out of several. To correct recorded motion, change “This frame” beside Key pose to one of the wider choices first.	可剪輯武打或特技動畫：用 Shift 選取影格，設定旋轉、翻身、速度、命中停格與動作串接。修改錄製動畫時先將「僅此影格」改成較大的作用範圍。
++Export gives you the model with its animations as GLB or FBX, for Unity, Unreal, Godot, Blender or the web. “FBX, animation only” leaves the model out, for a character your game already has.	可匯出含模型與動畫的 GLB／FBX，供 Unity、Unreal、Godot、Blender 或網頁使用；也可只匯出 FBX 動畫。
++An AI assistant is connected. You can keep working, and Undo works on its changes too.	AI 助理已連線。可持續手動操作，也可復原 AI 的變更。
++Select a hand or foot first.	請先選取手或腳。
++Squat and wave	深蹲揮手
++left hand shape	左手手型
++right hand shape	右手手型
++left fingers closed	左手手指握合
++right fingers closed	右手手指握合`
++const gameMoves: Record<string, string> = {"cloud": "雲手", "reed": "穿雲", "wave": "推山", "kick": "旋風腿", "lift": "撩月腿", "low": "雁落", "willow": "拂柳", "ram": "搬攔捶", "crane": "白鶴亮翅", "thunder": "沉雷", "stamp": "蹬雲", "fan": "斜飛", "wheel": "迴環腿", "counter": "借力回瀾", "mane": "野馬分鬃", "taiji": "攬雀尾", "golden": "金雞獨立", "origin": "太極歸元", "jab": "追風", "hook": "崩雷", "sweep": "掃月", "dart": "飛燕", "gale": "疾風", "swallow": "燕返", "chop": "開碑", "anvil": "撼地", "tide": "裂潮", "openCloud": "開山掌", "splitCloud": "分雲式", "skyKick": "飛燕蹬月", "whirlKick": "旋天飛踢", "whip": "單鞭", "brushKnee": "摟膝拗步", "sealHands": "如封似閉", "fistCover": "掩手肱捶", "fistTurn": "撇身捶", "fistUnder": "肘底捶", "fistHammer": "震山捶", "skyKickTwo": "飛燕追月", "skyKickThree": "飛燕落月", "rollFront": "前翻", "rollBack": "後翻", "rollLeft": "左側翻", "rollRight": "右側翻", "idle": "待機", "guard": "格擋", "dodge": "閃避"}
++const dict = new Map(translations.split('\n').map(line => {
++  const i = line.indexOf('\t')
++  return [line.slice(0, i), line.slice(i + 1)]
++}))
++export function zhText(value: string): string {
++  const trimmed = value.trim()
++  const move = /^Original \[([^\]]+)\]$/.exec(trimmed)
++  if (move && gameMoves[move[1]!]) return gameMoves[move[1]!] + ' [' + move[1] + ']'
++  const direct = dict.get(trimmed)
++  if (direct) return value.replace(trimmed, direct)
++  const fixed = [
++    [/^Skeleton \((\d+) bones\)$/, '骨架（$1 根骨骼）'],
++    [/^Face \((\d+)\)$/, '表情（$1）'],
++    [/^Picture on frame (\d+)$/, '參考圖：影格 $1'],
++    [/^(\d+) keys?$/, '$1 個關鍵影格'],
++    [/^([\d.]+) s$/, '$1 秒'],
++    [/^Now (\d+) frames\.$/, '目前共有 $1 影格。'],
++    [/^It starts at frame (\d+)\.$/, '從第 $1 影格開始。'],
++    [/^(\d+) keys became (\d+)\.$/, '關鍵影格由 $1 個精簡為 $2 個。'],
++    [/^Undo: (.*)$/, '復原：$1'],
++    [/^Redo: (.*)$/, '重做：$1'],
++    [/^Add the animation to (.*)$/, '將動畫加入 $1'],
++    [/^The ninja and (\d+) animations\. Choose one at the top, then press Space\.$/, '忍者及 $1 段動畫已載入。於上方選擇動畫，再按空白鍵播放。'],
++    [/^In-between: adds a pose here, from the one on frame (\d+) to the one on frame (\d+)\. Past the ends it winds up or overshoots\.$/, '補間：在 $1 與 $2 影格之間加入姿勢，超出範圍則預備或超越。']
++  ] as const
++  for (const [pattern, replacement] of fixed) if (pattern.test(trimmed)) return trimmed.replace(pattern, replacement)
++  const key = /^(.+?) \(([A-Z0-9])\)$/.exec(trimmed)
++  if (key && dict.has(key[1]!)) return dict.get(key[1]!) + '（' + key[2] + '）'
++  return value
++}
++export function localizeDynamic(root: HTMLElement): void {
++  // Labels only: no modifications to input values, data attributes, or IDs.
++  const attributes = ['title', 'aria-label', 'placeholder']
++  const applyText = (node: Node): void => {
++    if (node.nodeType === Node.TEXT_NODE && node.parentElement && !node.parentElement.closest('script, style, textarea, [role=treeitem], [contenteditable]')) {
++      const val = node.nodeValue ?? ''
++      const next = zhText(val)
++      if (next !== val) node.nodeValue = next
++    }
++  }
++  const applyAttributes = (el: Element): void => {
++    for (const a of attributes) {
++      const val = el.getAttribute(a)
++      if (val !== null) {
++        const next = zhText(val)
++        if (val !== next) el.setAttribute(a, next)
++      }
++    }
++  }
++  const walk = (node: Node): void => {
++    if (node.nodeType === Node.TEXT_NODE) return applyText(node)
++    if (node instanceof Element) {
++      applyAttributes(node)
++      for (const el of node.querySelectorAll('[title], [aria-label], [placeholder]')) applyAttributes(el)
++      const iter = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
++      while (iter.nextNode()) applyText(iter.currentNode)
++    }
++  }
++  walk(root)
++  new MutationObserver(records => {
++    for (const r of records) {
++      if (r.type === 'attributes' && r.target instanceof Element) applyAttributes(r.target)
++      else if (r.type === 'characterData') applyText(r.target)
++      else for (const n of r.addedNodes) walk(n)
++    }
++  }).observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: attributes })
++}
++export const translatedCount = dict.size
+--- /dev/null
++++ b/src/app/review-panel.ts
+@@ -0,0 +1,88 @@
++import { h, toast } from './dom'
++import { zhText } from './zh-TW'
++import type { Editor } from './editor'
++
++interface RoleRow { id: string; label: string; file: string; fileName: string; sha256: string }
++interface Catalog { roles: RoleRow[] }
++type ReviewState = '待檢核' | '需調整' | '已調整' | '已核准'
++const STATES: ReviewState[] = ['待檢核', '需調整', '已調整', '已核准']
++const scope = 'neko-zh-tw-motion-review-v1'
++const safeFile = /^review-roles\/[a-z0-9_-]+\.(glb|vrm|fbx|nekoanim)$/i
++export function installReviewPanel(ed: Editor, open: (name: string, data: ArrayBuffer) => Promise<void>, confirmReplace: () => boolean): void {
++  let roleId = ''
++  let selectedSha = ''
++  let rows: RoleRow[] = []
++  const status = h('p', { class: 'hint' }, '尚未載入專案角色。也可以使用上方開啟檔案。')
++  const picker = h('select', { 'aria-label': '專案可編輯角色' }, h('option', { value: '' }, '選擇角色…'))
++  const motions = h('div', { class: 'review-motions' })
++  const count = h('p', { class: 'hint' })
++  const note = h('p', { class: 'hint' }, '逐一選取動作、播放、修改骨架與關鍵影格。先另存 .nekoanim 可編輯專案，再匯出完整動畫；不覆寫遊戲原檔。')
++  const stateFor = (id: string): string => {
++    const clip = ed.clips.find(c => c.id === id)
++    // Separate review state for changed clip content. Approval cannot silently
++    // persist after track, timing, pose, or pin edits.
++    const raw = JSON.stringify(clip ?? null)
++    let a = 2166136261, b = 2246822519
++    for (let i = 0; i < raw.length; i++) { a = Math.imul(a ^ raw.charCodeAt(i), 16777619); b = Math.imul(b ^ raw.charCodeAt(i), 3266489917) }
++    return scope + ':' + (selectedSha || ed.model.file.name) + ':' + id + ':' + (a >>> 0).toString(16) + (b >>> 0).toString(16)
++  }
++  const getState = (id: string): ReviewState => {
++    const value = localStorage.getItem(stateFor(id))
++    return STATES.includes(value as ReviewState) ? value as ReviewState : STATES[0]!
++  }
++  let lastSignature = ''
++  const refresh = (force = false): void => {
++    const sig = ed.clips.map(x => stateFor(x.id)).join('|') + ed.clip.id
++    if (!force && sig === lastSignature) return
++    lastSignature = sig
++    const approved = ed.clips.filter(x => getState(x.id) === '已核准').length
++    count.textContent = `共 ${ed.clips.length} 項動作／已核准 ${approved} 項`
++    motions.replaceChildren(...ed.clips.map(c => {
++      const go = h('button', { type: 'button', class: c.id === ed.clip.id ? 'primary' : '', title: c.name, onclick: () => { ed.openClip(c.id); refresh(true) } }, c.name)
++      const meta = h('span', { class: 'hint' }, `${c.length} 格／${c.fps} FPS`)
++      const state = h('select', { 'aria-label': zhText(c.name) + ' 驗收狀態', onchange: () => { localStorage.setItem(stateFor(c.id), state.value); refresh(true) } },
++        ...STATES.map(v => h('option', { value: v, selected: v === getState(c.id) }, v)))
++      return h('div', { class: 'review-motion-row' }, go, meta, state)
++    }))
++  }
++  const loadRole = async (id: string): Promise<void> => {
++    const selected = rows.find(x => x.id === id)
++    if (!selected || !safeFile.test(selected.file) || !/^[a-f0-9]{64}$/.test(selected.sha256)) return toast('角色檔案未通過目錄檢查。', true)
++    if (!confirmReplace()) return
++    status.textContent = '正在載入 ' + selected.label + '…'
++    try {
++      const r = await fetch(new URL(selected.file, location.href))
++      if (!r.ok) throw Error('角色檔案讀取失敗')
++      const data = await r.arrayBuffer()
++      const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(v => v.toString(16).padStart(2, '0')).join('')
++      if (digest !== selected.sha256) throw Error('角色檔案雜湊不符，停止載入')
++      await open(selected.fileName, data)
++      roleId = selected.id; selectedSha = digest
++      picker.value = roleId
++      status.textContent = '目前角色：' + selected.label
++      refresh(true)
++    } catch (e) {
++      status.textContent = '載入失敗；請確認檔案仍存在。'
++      toast(e instanceof Error ? e.message : String(e), true)
++    }
++  }
++  const dialog = h('dialog', { id: 'motion-review' },
++    h('header', {}, h('h1', {}, '角色與動作逐項驗收'), h('button', { type: 'button', onclick: () => dialog.close() }, '關閉')),
++    h('div', { class: 'row' }, picker, h('button', { type: 'button', onclick: () => { void loadRole(picker.value) } }, '載入角色')),
++    status, count, motions, note,
++    h('div', { class: 'row' },
++      h('button', { type: 'button', onclick: () => { const old = ed.clips.findIndex(x => x.id === ed.clip.id); const next = ed.clips[(old+1)%ed.clips.length]; if (next) ed.openClip(next.id); refresh(true); dialog.close() } }, '下一招'),
++      h('button', { type: 'button', class: 'primary', onclick: () => dialog.close() }, '返回編輯動作')))
++  document.body.append(dialog)
++  const mobile = h('div', { class: 'mobile-panel-controls' }, ...[['scene','3D 視窗'],['left','骨架／手腳'],['right','動作／表情']].map(([v,label]) => h('button', { type: 'button', onclick: () => { document.body.dataset.mobilePanel = v; window.dispatchEvent(new Event('resize')) } }, label)))
++  document.getElementById('top')!.append(mobile)
++  document.getElementById('top')!.append(h('button', { type: 'button', onclick: () => { refresh(true); dialog.showModal() } }, '動作驗收'))
++  ed.on(e => { if (e === 'model') { roleId = ''; selectedSha = ''; status.textContent = '目前角色：' + ed.model.file.name; refresh(true) } else if (e === 'doc' && dialog.open) refresh() })
++  void fetch(new URL('role-catalog.json', location.href)).then(r => r.ok ? r.json() : { roles: [] }).then((catalog: Catalog) => {
++    rows = Array.isArray(catalog.roles) ? catalog.roles.filter(x => x && typeof x.id === 'string' && typeof x.label === 'string' && typeof x.fileName === 'string' && safeFile.test(x.file) && /^[a-f0-9]{64}$/.test(x.sha256)) : []
++    picker.append(...rows.map(x => h('option', { value: x.id }, x.label)))
++    status.textContent = rows.length ? '已盤點 ' + rows.length + ' 個專案角色，請選擇。' : '沒有已登錄的專案角色，可使用開啟檔案載入。'
++    const role = new URLSearchParams(location.search).get('role') ?? (rows.length === 1 && ed.model.file.name === 'Mannequin' ? rows[0]!.id : null)
++    if (role && rows.some(x => x.id === role)) void loadRole(role)
++  }).catch(() => { status.textContent = '尚未建立專案角色清單；仍可手動開啟檔案。' })
++}
+--- /dev/null
++++ b/public/role-catalog.json
+@@ -0,0 +1 @@
++{"roles":[]}
