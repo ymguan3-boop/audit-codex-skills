@@ -110,13 +110,14 @@
    toastTimer = window.setTimeout(() => { el.className = '' }, bad ? 7000 : 3200)
 --- a/src/app/main.ts
 +++ b/src/app/main.ts
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
++import { installCompactEditor } from './compact-editor'
 +import { installReviewPanel } from './review-panel'
 +import { zhText, localizeDynamic } from './zh-TW'
  import '../style.css'
  import { checkState } from '../core/project'
  import { call, tools, type App } from '../agent/commands'
-@@ -19,6 +21,7 @@
+@@ -19,6 +22,7 @@
  const desktop = (window as unknown as { nekoDesktop?: Desktop }).nekoDesktop
  const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
  
@@ -124,7 +125,7 @@
  const ed = new Editor()
  const view = start3d()
  const timeline = new Timeline($('timeline'), ed)
-@@ -39,7 +42,7 @@
+@@ -39,7 +43,7 @@
  function baseName(): string { return ed.model.file.name.replace(/\.[^.]+$/, '') }
  const say = (e: unknown): void => toast(e instanceof Error ? e.message : String(e), true)
  /** Opening something else replaces the work on screen, so ask first if it was never saved to a file. */
@@ -133,7 +134,16 @@
  
  async function openData(name: string, data: ArrayBuffer): Promise<void> {
    if (extension(name) === 'nekoanim') await ed.openProject(new Uint8Array(data), view.renderer)
-@@ -180,7 +183,7 @@
+@@ -153,7 +157,7 @@
+     more.value = ''
+     if (files.length) void importFiles(files)
+   } })
+-  const clips = h('select', { 'aria-label': 'Animation', title: 'Animation', onchange: () => ed.openClip(clips.value) })
++  const clips = h('select', { 'aria-label': 'Animation', title: 'Animation', onchange: () => { if(ed.unkeyed){toast('請先儲存此幀，再切換招式。',true);clips.value=ed.clip.id;return} ed.openClip(clips.value) } })
+   const name = h('input', { type: 'text', 'aria-label': 'Animation name', title: 'Rename this animation', onchange: () => ed.setClip({ ...ed.clip, name: name.value.trim() || 'Animation' }, 'Rename') })
+   name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur() })
+   const b = (label: string, title: string, fn: () => void, cls = ''): HTMLButtonElement => h('button', { type: 'button', title, class: cls, onclick: fn }, label)
+@@ -180,7 +184,7 @@
        el.title = label ? `${word}: ${label}` : word
        el.setAttribute('aria-label', el.title)
      }
@@ -142,11 +152,12 @@
    }
    ed.on((e) => { if (e === 'doc' || e === 'model' || e === 'saved') run() })
    run()
-@@ -351,6 +354,7 @@
+@@ -351,6 +355,8 @@
  }
  
  await Promise.all([restore(), applyTheme()])
 +installReviewPanel(ed, openData, mayReplace)
++installCompactEditor(ed, view, () => timeline.fit(), saveProject)
  timeline.fit()
  requestAnimationFrame(loop)
  document.body.classList.add('ready')
@@ -233,7 +244,7 @@
  }
  * { box-sizing: border-box; }
  [hidden] { display: none !important; }
-@@ -180,3 +180,29 @@
+@@ -180,3 +180,60 @@
    #left { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); }
    #right { display: none; }
  }
@@ -262,6 +273,37 @@
 +  .review-motion-row { grid-template-columns: minmax(95px, 1fr) auto; }
 +  .review-motion-row .hint { grid-column: 1; font-size: 12px; }
 +  .review-motion-row select { grid-column: 2; grid-row: span 2; }
++}
++
++/* The main scene occupies the screen, not a toolbar overlay. Advanced panels are opt-in. */
++#top .brand { display:none !important; }
++.compact-ui:not(.advanced-ui) #top > .group:not(.animation-group), .compact-ui:not(.advanced-ui) #top > button:not(.review-entry), .compact-ui:not(.advanced-ui) #top > .space, .compact-ui:not(.advanced-ui) #top .mobile-panel-controls { display:none !important; }
++.compact-ui:not(.advanced-ui) .animation-group > :not(select) { display:none !important; }
++.compact-ui:not(.advanced-ui) #top select[aria-label="選擇招式"] { max-width: 45vw; width:auto; }
++#compact-top { display:flex; gap:4px; flex-wrap:nowrap; overflow-x:auto; align-items:center; max-width:100%; }
++#compact-top button, #compact-top select { flex-shrink:0; }
++.compact-ui:not(.advanced-ui) #top { display:flex; gap:5px; row-gap:4px; padding:5px; align-items:center; }
++.compact-ui:not(.advanced-ui) #transport, .compact-ui:not(.advanced-ui) #timeline, .compact-ui:not(.advanced-ui) .viewbar { display:none !important; }
++.compact-ui:not(.advanced-ui) main { display:block; position:relative; min-height:0; }
++.compact-ui:not(.advanced-ui) #view { width:100%; height:100%; }
++.compact-ui:not(.advanced-ui) #left,.compact-ui:not(.advanced-ui) #right { display:none; position:absolute; top:0;bottom:0;width:min(300px,77vw);z-index:10; }
++.compact-ui:not(.advanced-ui)[data-mobile-panel=left] #left { display:flex; left:0; }
++.compact-ui:not(.advanced-ui)[data-mobile-panel=right] #right { display:flex; right:0; }
++#frame-bar { padding:6px; display:grid; gap:5px; background:var(--panel); border-top:1px solid var(--line); }
++.frame-row { display:flex; gap:5px; align-items:center; flex-wrap:nowrap; }
++.frame-row button { flex:1; min-width:0; padding:4px 5px; font-size:13px; }
++.frame-row input[type=number] { width:51px; min-width:0; padding:3px; text-align:center; }
++.frame-count { white-space:nowrap; font-variant-numeric:tabular-nums; font-size:12px; }
++#frame-bar input[type=range] { margin:0 0 2px; }
++.frame-notice { font-size:12px; line-height:1.25; min-height:1.6em; text-align:center; color:var(--dim); overflow-wrap:anywhere; }
++@media(max-width:720px) {
++ .compact-ui:not(.advanced-ui) #top button,.compact-ui:not(.advanced-ui) #top select { min-height:32px; font-size:12px; padding-inline:5px; }
++ .compact-ui:not(.advanced-ui) #top { max-height:100px; overflow:auto; }
++ #compact-top { flex-basis:100%; }
++ #frame-bar { padding:5px 4px; gap:3px; }
++ .frame-row button { min-height:34px; font-size:12px; padding-inline:3px; }
++ .frame-notice { font-size:11px; min-height:1.2em; }
++ .compact-ui:not(.advanced-ui) main { min-height: min(220px,40dvh); }
 +}
 --- /dev/null
 +++ b/src/app/zh-TW.ts
@@ -719,7 +761,7 @@
 +    const approved = ed.clips.filter(x => getState(x.id) === '已核准').length
 +    count.textContent = `共 ${ed.clips.length} 項動作／已核准 ${approved} 項`
 +    motions.replaceChildren(...ed.clips.map(c => {
-+      const go = h('button', { type: 'button', class: c.id === ed.clip.id ? 'primary' : '', title: c.name, onclick: () => { ed.openClip(c.id); refresh(true) } }, c.name)
++      const go = h('button', { type: 'button', class: c.id === ed.clip.id ? 'primary' : '', title: c.name, onclick: () => { if(ed.unkeyed){toast('請先儲存當前影格，再切換招式。',true);return} ed.openClip(c.id); refresh(true); dialog.close() } }, c.name)
 +      const meta = h('span', { class: 'hint' }, `${c.length} 格／${c.fps} FPS`)
 +      const state = h('select', { 'aria-label': zhText(c.name) + ' 驗收狀態', onchange: () => { localStorage.setItem(stateFor(c.id), state.value); refresh(true) } },
 +        ...STATES.map(v => h('option', { value: v, selected: v === getState(c.id) }, v)))
@@ -752,7 +794,7 @@
 +    h('div', { class: 'row' }, picker, h('button', { type: 'button', onclick: () => { void loadRole(picker.value) } }, '載入角色')),
 +    status, count, motions, note,
 +    h('div', { class: 'row' },
-+      h('button', { type: 'button', onclick: () => { const old = ed.clips.findIndex(x => x.id === ed.clip.id); const next = ed.clips[(old+1)%ed.clips.length]; if (next) ed.openClip(next.id); refresh(true); dialog.close() } }, '下一招'),
++      h('button', { type: 'button', onclick: () => { if(ed.unkeyed){toast('請先儲存此幀。',true);return} const old = ed.clips.findIndex(x => x.id === ed.clip.id); const next = ed.clips[(old+1)%ed.clips.length]; if (next) ed.openClip(next.id); refresh(true); dialog.close() } }, '下一招'),
 +      h('button', { type: 'button', class: 'primary', onclick: () => dialog.close() }, '返回編輯動作')))
 +  document.body.append(dialog)
 +  const mobile = h('div', { class: 'mobile-panel-controls' }, ...[['scene','3D 視窗'],['left','骨架／手腳'],['right','動作／表情']].map(([v,label]) => h('button', { type: 'button', onclick: () => { document.body.dataset.mobilePanel = v; window.dispatchEvent(new Event('resize')) } }, label)))
@@ -767,6 +809,141 @@
 +    if (role && rows.some(x => x.id === role)) void loadRole(role)
 +  }).catch(() => { status.textContent = '尚未建立專案角色清單；仍可手動開啟檔案。' })
 +}
+--- /dev/null
++++ b/src/app/compact-editor.ts
+@@ -0,0 +1,73 @@
++import { h, toast } from './dom'
++import { inspectFrame, softenFrame, type FrameIssue } from '../core/frame-review'
++import { parseTrackId } from '../core/types'
++import type { Editor } from './editor'
++import type { Viewport } from './viewport'
++
++export function installCompactEditor(ed:Editor,view:Viewport,fitTimeline:()=>void,saveProject:()=>void):void{
++  const top=document.getElementById('top')!, footer=document.querySelector('footer')!
++  const button=(label:string,fn:()=>void,cls='')=>h('button',{type:'button',class:cls,onclick:fn},label)
++  const notice=h('div',{class:'frame-notice','aria-live':'polite'},'點選關節或拖曳手腳後，按「儲存此幀」。')
++  const controls=h('div',{id:'compact-top'})
++  const selector=top.querySelector('select[aria-label="動畫"]')
++  if(selector){selector.parentElement?.classList.add('animation-group');selector.setAttribute('aria-label','選擇招式')}
++  const review=top.querySelector(':scope > button:last-child');if(review?.textContent==='動作驗收')review.classList.add('review-entry')
++  const panel=(mode:string)=>{
++    document.body.dataset.mobilePanel=mode
++    document.body.classList.toggle('compact-tools',mode!=='scene')
++    window.dispatchEvent(new Event('resize'))
++  }
++  const closeTools=button('返回角色',()=>panel('scene'))
++  const selectView=h('select',{'aria-label':'視角',onchange:()=>{const v=selectView.value as 'front'|'left'|'back'|'top'|'keep';view.look(v)}},...([['keep','完整角色'],['front','正面'],['left','側面'],['back','背面'],['top','俯視']] as const).map(([v,t])=>h('option',{value:v},t)))
++  const advanced=button('其他工具',()=>{const on=document.body.classList.toggle('advanced-ui');advanced.textContent=on?'簡易模式':'其他工具';if(!on)panel('scene');window.dispatchEvent(new Event('resize'));requestAnimationFrame(()=>view.look('keep'))})
++  controls.append(selectView,button('全身',()=>{panel('scene');view.look('keep')}),button('骨架',()=>ed.setView({bones:!ed.view.bones})),button('手腳',()=>panel(document.body.dataset.mobilePanel==='left'?'scene':'left')),button('調姿',()=>panel(document.body.dataset.mobilePanel==='right'?'scene':'right')),advanced,closeTools)
++  top.append(controls)
++  document.body.dataset.mobilePanel='scene';document.body.classList.add('compact-ui')
++  ed.autoKey=false;ed.reachOf={...ed.reachOf,mode:'frame'};ed.emit('view')
++  const frame=h('input',{type:'number',min:'0',max:String(ed.clip.length),step:'1',value:String(ed.wholeFrame),'aria-label':'當前影格'})
++  const slider=h('input',{type:'range',min:'0',max:String(ed.clip.length),step:'1',value:String(ed.wholeFrame),'aria-label':'逐幀時間軸'})
++  const count=h('span',{class:'frame-count'})
++  const pending=()=>ed.unkeyed>0
++  const leave=()=>{if(!pending())return true;notice.textContent='本幀尚未儲存，請先點「儲存此幀」。';return false}
++  const go=(f:number)=>{if(!Number.isFinite(f))return;if(!leave()){refresh();return}ed.setFrame(Math.round(f));refresh()}
++  frame.addEventListener('change',()=>go(Number(frame.value)));slider.addEventListener('input',()=>go(Number(slider.value)))
++  const play=button('▶ 播放',()=>{if(ed.playing){ed.setPlaying(false);return}if(leave())ed.setPlaying(true)})
++  const prev=button('◀ 上一幀',()=>go(ed.wholeFrame-1))
++  const next=button('下一幀 ▶',()=>go(ed.wholeFrame+1))
++  const save=button('儲存此幀',()=>{ed.setPlaying(false);ed.reachOf={...ed.reachOf,mode:'frame'};ed.keyPose();notice.textContent='已儲存第 '+ed.wholeFrame+' 幀；請另存專案保留全部修改。';toast('已儲存當前影格')},'primary')
++  const auto=button('自動修順',()=>{if(!leave())return;ed.setPlaying(false);const items=inspectFrame(ed.clip,ed.wholeFrame,ed.rig.height).filter(safe);if(!items.length){notice.textContent='沒有可安全自動修順的孤立突變；建議手動檢查或調整支撐腳。';return}ed.setClip(softenFrame(ed.clip,ed.wholeFrame,items),'修順當前影格');notice.textContent='已修順 '+items.length+' 個局部軌道，只改此幀。可按復原返回；請重新驗收。'})
++  function safe(issue:FrameIssue):boolean {
++    const n=ed.rig.byKey.get(parseTrackId(issue.id).node);if(n===undefined)return false
++    // Preserve root translation and all ancestor joints that support an active pin.
++    if(issue.channel==='p'&&(ed.rig.nodes[n]!.parent<0||n===ed.rig.human.get('center:hips')))return false
++    for(const p of ed.clip.pins){
++      if(ed.wholeFrame<p.start||(p.end!==null&&ed.wholeFrame>=p.end))continue
++      const limb=ed.limbs.find(x=>x.id===p.limb);if(!limb)continue
++      for(let i=limb.end;i>=0;i=ed.rig.nodes[i]!.parent)if(i===n)return false
++    }
++    return true
++  }
++  const check=button('檢查此幀',()=>{ed.setPlaying(false);const issues=inspectFrame(ed.clip,ed.wholeFrame,ed.rig.height);const lines=issues.slice(0,3).map(x=>x.label+' '+(x.channel==='q'?x.deviation.toFixed(1)+'°':x.deviation.toFixed(3)+' m'));notice.textContent=ed.missed.length?'警示：有 '+ed.missed.length+' 個固定點無法到達，請調整支撐姿勢。':issues.length?'局部突變候選 '+issues.length+' 個：'+lines.join('、')+'。可按自動修順非支撐軌道。':'未偵測明顯孤立突變。仍需人工檢查重心、碰撞、人體比例與衣袍。'})
++  const saveAll=button('儲存專案',()=>{if(pending()){notice.textContent='請先儲存此幀，再另存完整專案。';return}saveProject()})
++  const undo=button('復原',()=>{if(pending()){const before=ed.wholeFrame;ed.setFrame(before===ed.clip.length?before-1:before+1);ed.setFrame(before);notice.textContent='已取消未儲存姿勢。';return}ed.undo()})
++  const fbar=h('div',{id:'frame-bar'},
++    h('div',{class:'frame-row'},prev,play,next,count,frame),
++    slider,
++    h('div',{class:'frame-row'},save,check,auto,undo,saveAll),
++    notice)
++  footer.prepend(fbar)
++  let last=-1,lastClip=''
++  function refresh(){
++    frame.max=slider.max=String(ed.clip.length)
++    if(document.activeElement!==frame)frame.value=String(ed.wholeFrame)
++    slider.value=String(ed.wholeFrame)
++    count.textContent=ed.wholeFrame+'/'+ed.clip.length+' 幀'
++    play.textContent=ed.playing?'⏸ 暫停':'▶ 播放'
++    prev.disabled=ed.wholeFrame<=0;next.disabled=ed.wholeFrame>=ed.clip.length
++    if(ed.playing){notice.textContent='播放中';return}
++    if(pending()){notice.textContent='尚有 '+ed.unkeyed+' 個未儲存變更，按「儲存此幀」。';return}
++    if(last!==ed.wholeFrame||lastClip!==ed.clip.id){last=ed.wholeFrame;lastClip=ed.clip.id;const issues=inspectFrame(ed.clip,last,ed.rig.height);notice.textContent=ed.missed.length?'固定點不可達：'+ed.missed.length+' 個。':issues.length?'偵測 '+issues.length+' 個疑似突變，可檢查此幀。':'第 '+last+' 幀；可選取關節手動修改。'}
++  }
++  ed.on((e)=>{if(e==='model'){ed.autoKey=false;ed.reachOf={...ed.reachOf,mode:'frame'};requestAnimationFrame(()=>view.look('keep'))}refresh()})
++  refresh();fitTimeline()
++}
+--- /dev/null
++++ b/src/core/frame-review.ts
+@@ -0,0 +1,35 @@
++import { blendValue, sampleTrack, setKey } from './curve'
++import { parseTrackId, type Clip, type Track } from './types'
++
++export interface FrameIssue { id: string; channel: 'q'|'p'; deviation:number; midpoint:number[]; label:string }
++function delta(a: readonly number[],b:readonly number[],q:boolean):number {
++  if(q) { const d=a.reduce((n,x,i)=>n+x*b[i]!,0)/(Math.hypot(...a)*Math.hypot(...b)||1);return 2*Math.acos(Math.min(1,Math.abs(d)))*180/Math.PI }
++  return Math.hypot(...a.map((x,i)=>x-b[i]!))
++}
++/** Detect only local outliers, not regular rapid motion. Never treat a large intentional movement as conclusively invalid. */
++export function inspectFrame(clip:Clip,frame:number,height:number):FrameIssue[] {
++  if(frame<=0||frame>=clip.length)return []
++  const results:FrameIssue[]=[]
++  for(const [id,track] of Object.entries(clip.tracks)){
++    const {node,channel}=parseTrackId(id)
++    if((channel!=='q'&&channel!=='p')||track.length<2||!track.some(k=>k.f===frame))continue
++    const q=channel==='q'
++    const before=sampleTrack(track,frame-1,q),here=sampleTrack(track,frame,q),after=sampleTrack(track,frame+1,q)
++    if([...before,...here,...after].some(v=>!Number.isFinite(v)))continue
++    const mid=blendValue(before,after,.5,q),a=delta(before,here,q),b=delta(here,after,q),span=delta(before,after,q),dev=delta(here,mid,q)
++    const threshold=q?Math.max(10,600/clip.fps):Math.max(.007,height*.018)
++    if(dev>=threshold&&a>=threshold&&b>=threshold&&span<Math.min(a,b)*1.35)
++      results.push({id,channel,deviation:dev,midpoint:mid,label:node})
++  }
++  return results.sort((a,b)=>b.deviation-a.deviation)
++}
++/** Change only the current key of isolated suspicious tracks, no timing/other frames/scale/morph edits. */
++export function softenFrame(clip:Clip,frame:number,issues:readonly FrameIssue[],weight=.65):Clip {
++  const tracks:Record<string,Track>={...clip.tracks};let changed=false
++  for(const issue of issues){
++    const old=tracks[issue.id];if(!old||!old.some(k=>k.f===frame))continue
++    const val=sampleTrack(old,frame,issue.channel==='q')
++    tracks[issue.id]=setKey(old,frame,blendValue(val,issue.midpoint,weight,issue.channel==='q'));changed=true
++  }
++  return changed?{...clip,tracks}:clip
++}
+--- /dev/null
++++ b/test/frame-review.test.ts
+@@ -0,0 +1,18 @@
++import { describe,expect,it } from 'vitest'
++import { inspectFrame,softenFrame } from '../src/core/frame-review'
++import { type Clip } from '../src/core/types'
++const key=(f:number,v:number[])=>({f,v,e:'linear' as const})
++const rot=(deg:number)=>[0,Math.sin(deg*Math.PI/360),0,Math.cos(deg*Math.PI/360)]
++const clip:Clip={id:'test',name:'test',fps:60,length:2,loop:false,pins:[],tracks:{
++ 'arm|q':[key(0,rot(0)),key(1,rot(45)),key(2,rot(0))],
++ 'spine|q':[key(0,rot(0)),key(1,rot(30)),key(2,rot(60))],
++ 'hand|p':[key(0,[0,0,0]),key(1,[.2,0,0]),key(2,[0,0,0])],
++ 'face|w':[key(0,[0]),key(1,[1]),key(2,[0])]
++}}
++describe('單幀突變檢查',()=>{
++ it('只辨識孤立突變，不標記單向快速動作或表情',()=>expect(inspectFrame(clip,1,1.7).map(x=>x.id).sort()).toEqual(['arm|q','hand|p']))
++ it('首尾不自動推斷',()=>{expect(inspectFrame(clip,0,1.7)).toEqual([]);expect(inspectFrame(clip,2,1.7)).toEqual([])})
++ it('只改目標影格，保留其餘、clip ID、時間長度和表情',()=>{const next=softenFrame(clip,1,inspectFrame(clip,1,1.7));expect(next.id).toBe(clip.id);expect(next.length).toBe(clip.length);expect(next.tracks['arm|q']![0]).toEqual(clip.tracks['arm|q']![0]);expect(next.tracks['arm|q']![2]).toEqual(clip.tracks['arm|q']![2]);expect(next.tracks['spine|q']).toBe(clip.tracks['spine|q']);expect(next.tracks['face|w']).toBe(clip.tracks['face|w']);expect(next.tracks['arm|q']![1]!.v).not.toEqual(clip.tracks['arm|q']![1]!.v)})
++ it('沒有修正候選時不會修改任何內容',()=>expect(softenFrame(clip,1,[])).toBe(clip))
++ it('修正後突變幅度降低',()=>{const next=softenFrame(clip,1,inspectFrame(clip,1,1.7));expect(inspectFrame(next,1,1.7)[0]?.deviation??0).toBeLessThan(inspectFrame(clip,1,1.7)[0]!.deviation)})
++})
 --- /dev/null
 +++ b/public/role-catalog.json
 @@ -0,0 +1 @@
