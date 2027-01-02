@@ -110,14 +110,15 @@
    toastTimer = window.setTimeout(() => { el.className = '' }, bad ? 7000 : 3200)
 --- a/src/app/main.ts
 +++ b/src/app/main.ts
-@@ -1,3 +1,6 @@
+@@ -1,3 +1,7 @@
++import { VfxStudio } from './vfx-studio'
 +import { installCompactEditor } from './compact-editor'
 +import { installReviewPanel } from './review-panel'
 +import { zhText, localizeDynamic } from './zh-TW'
  import '../style.css'
  import { checkState } from '../core/project'
  import { call, tools, type App } from '../agent/commands'
-@@ -19,6 +22,7 @@
+@@ -19,6 +23,7 @@
  const desktop = (window as unknown as { nekoDesktop?: Desktop }).nekoDesktop
  const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
  
@@ -125,7 +126,7 @@
  const ed = new Editor()
  const view = start3d()
  const timeline = new Timeline($('timeline'), ed)
-@@ -39,7 +43,7 @@
+@@ -39,7 +44,7 @@
  function baseName(): string { return ed.model.file.name.replace(/\.[^.]+$/, '') }
  const say = (e: unknown): void => toast(e instanceof Error ? e.message : String(e), true)
  /** Opening something else replaces the work on screen, so ask first if it was never saved to a file. */
@@ -134,7 +135,7 @@
  
  async function openData(name: string, data: ArrayBuffer): Promise<void> {
    if (extension(name) === 'nekoanim') await ed.openProject(new Uint8Array(data), view.renderer)
-@@ -153,7 +157,7 @@
+@@ -153,7 +158,7 @@
      more.value = ''
      if (files.length) void importFiles(files)
    } })
@@ -143,7 +144,7 @@
    const name = h('input', { type: 'text', 'aria-label': 'Animation name', title: 'Rename this animation', onchange: () => ed.setClip({ ...ed.clip, name: name.value.trim() || 'Animation' }, 'Rename') })
    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur() })
    const b = (label: string, title: string, fn: () => void, cls = ''): HTMLButtonElement => h('button', { type: 'button', title, class: cls, onclick: fn }, label)
-@@ -180,7 +184,7 @@
+@@ -180,7 +185,7 @@
        el.title = label ? `${word}: ${label}` : word
        el.setAttribute('aria-label', el.title)
      }
@@ -152,12 +153,14 @@
    }
    ed.on((e) => { if (e === 'doc' || e === 'model' || e === 'saved') run() })
    run()
-@@ -351,6 +355,8 @@
+@@ -351,6 +356,10 @@
  }
  
  await Promise.all([restore(), applyTheme()])
 +installReviewPanel(ed, openData, mayReplace)
 +installCompactEditor(ed, view, () => timeline.fit(), saveProject)
++const vfx=new VfxStudio(ed,()=>view.redraw());$('top').insertBefore(vfx.root,$('compact-top'));view.installVfx(vfx)
++window.addEventListener('pagehide',e=>{if(!e.persisted)vfx.dispose()})
  timeline.fit()
  requestAnimationFrame(loop)
  document.body.classList.add('ready')
@@ -244,7 +247,7 @@
  }
  * { box-sizing: border-box; }
  [hidden] { display: none !important; }
-@@ -180,3 +180,65 @@
+@@ -180,3 +180,69 @@
    #left { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); }
    #right { display: none; }
  }
@@ -310,6 +313,10 @@
 +.advanced-ui #top { max-height:40dvh; overflow-y:auto; align-content:flex-start; }
 +#compact-top select[aria-label="全身關節"] { max-width:120px; }
 +#top > .joint-select { max-width:32vw; min-width:85px; flex:0 1 auto; }
++#top > .vfx-studio { flex:0 0 auto; }
++#top > .vfx-studio > button { color:#ced7ff; border:1px solid #748bf9; font-weight:650; }
++#top > .vfx-studio select { max-width:100%; }
++@media(max-width:720px) { .compact-ui:not(.advanced-ui) #top { max-height:112px; } #top > .vfx-studio .vfx-studio-panel { max-height:48dvh; } }
 --- /dev/null
 +++ b/src/app/zh-TW.ts
 @@ -0,0 +1,410 @@
@@ -1055,3 +1062,363 @@
 + let binary='';for(const b of compressed)binary+=String.fromCharCode(b);const payload=btoa(binary).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');if(payload.length>220000)throw Error('此招式資料超過直接套用上限，請另存專案。')
 + const url=target.gameUrl+'#motion-update='+payload;location.assign(url);return '正在開啟遊戲確認頁…'
 +}
+--- a/src/app/editor.ts
++++ b/src/app/editor.ts
+@@ -8,6 +8,7 @@
+ import { setWorldRot, turnInWorld, worldPos, worldRot } from '../core/ik'
+ import { mirrorPose } from '../core/mirror'
+ import * as M from '../core/moves'
++import { driveCenter, type CenterCapture } from '../core/center-controls'
+ import { bodyMarks, solvePose, type PointName, type Skeleton, type SolveOptions, type Solved } from '../core/openpose'
+ import { anchorPin, applyPose, keyLimb, reach, readChannel, restValue, swivel } from '../core/pose'
+ import { checkState, packProject, PICTURE, unpackProject, type ModelFile, type ProjectState, type PropFiles } from '../core/project'
+@@ -400,6 +401,8 @@
+   }
+ 
+   // ---------- poses from pictures ----------
++
++  pullCenter(c:CenterCapture,to:Vector3):boolean {if(c.rig!==this.rig)return false;const result=driveCenter(c,to);this.write(result.changes,'全身連動控制');return !result.limited}
+ 
+   /** Pulls a point of the trunk or head to a place: the hips move, the spine bends, the head looks. */
+   pullPoint(name: PointName, to: Vector3): void {
+--- a/src/app/viewport.ts
++++ b/src/app/viewport.ts
+@@ -5,6 +5,7 @@
+ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+ import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
+ import { clone as cloneRig } from 'three/examples/jsm/utils/SkeletonUtils.js'
++import { CENTER_LABELS, centerAnchor, centerBone, captureCenter, type CenterCapture,type CenterKind } from '../core/center-controls'
+ import { keyFrames } from '../core/clip'
+ import { setWorldRot, worldPos, worldRot } from '../core/ik'
+ import { bodyMarks, POINTS, skeletonOf, viewAxes, type Fit, type PointName, type Size, type Skeleton } from '../core/openpose'
+@@ -13,6 +14,7 @@
+ import { colorOf, drawSkeleton, newCanvas } from './bones'
+ import { css, fitCanvas, h } from './dom'
+ import type { Editor } from './editor'
++import type { VfxStudio } from './vfx-studio'
+ 
+ export type Look = 'front' | 'back' | 'left' | 'right' | 'top' | 'three-quarter' | 'keep'
+ 
+@@ -20,6 +22,7 @@
+ const JOINT = 9
+ 
+ type Grab =
++  | { kind:'center'; control:CenterKind; capture:CenterCapture; plane:Plane; offset:Vector3 }
+   | { kind: 'tip'; limb: Limb; plane: Plane; offset: Vector3; angle: Quaternion }
+   | { kind: 'swivel'; limb: Limb }
+   /** A coloured dot that is not a hand, foot, knee or elbow. */
+@@ -28,6 +31,8 @@
+ export class Viewport {
+   readonly renderer: WebGLRenderer
+   private readonly scene = new Scene()
++  private vfxStudio?:VfxStudio
++  installVfx(studio:VfxStudio):void {this.vfxStudio=studio;this.scene.add(studio.preview.group);this.redraw()}
+   private readonly camera = new PerspectiveCamera(35, 1, 0.01, 100)
+   private readonly orbit: OrbitControls
+   private readonly gizmo: TransformControls
+@@ -41,6 +46,7 @@
+   private shown: Object3D | undefined
+   private ghosts: { root: Object3D; nodes: Object3D[]; frame: number }[] = []
+   private trail: Vector3[] = []
++  private hoverCenter:CenterKind|undefined
+   private hover = -1
+   private hoverPoint: PointName | undefined
+   private press: { x: number; y: number; grab?: Grab; moved: boolean } | undefined
+@@ -343,6 +349,7 @@
+     this.stale = false
+     this.keepUp(this.ed.view.follow)
+     for (const m of this.ed.rig.meshes) m.visible = this.ed.view.mesh
++    this.vfxStudio?.update(this.ed.clip,this.ed.frame,this.ed.rig)
+     this.renderer.render(this.scene, this.camera)
+     this.drawOverlay()
+   }
+@@ -429,6 +436,8 @@
+     }
+     return best
+   }
++  private centers(){if(!this.ed.view.bones||this.ed.view.skeleton)return [];return (['head','chest','body'] as const).flatMap(kind=>{const v=centerAnchor(this.ed.rig,kind);if(!v)return [];const p=this.toScreen(v);return p.front?[{kind,v,x:p.x,y:p.y}]:[]})}
++  private hitCenter(x:number,y:number){return this.centers().map(c=>({...c,d:Math.hypot(c.x-x,c.y-y)})).filter(c=>c.d<17).sort((a,b)=>a.d-b.d)[0]}
+   private hit(x: number, y: number): number {
+     if (!this.ed.view.bones || this.ed.view.skeleton) return -1
+     let best = -1
+@@ -458,6 +467,8 @@
+     const { ed } = this
+     const { x, y } = this.aim(e)
+     this.press = { x, y, moved: false }
++    const central=this.hitCenter(x,y)
++    if(central&&!this.gizmo.dragging){const capture=captureCenter(ed.rig,central.kind);if(capture){const plane=new Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new Vector3()),central.v);this.press.grab={kind:'center',control:central.kind,capture,plane,offset:central.v.clone().sub(this.ray.ray.intersectPlane(plane,new Vector3())??central.v)};this.orbit.enabled=false;this.canvas.setPointerCapture(e.pointerId);e.stopImmediatePropagation();return}}
+     if (this.gizmo.dragging || this.gizmo.axis) {
+       delete this.press
+       return
+@@ -493,6 +504,7 @@
+     const { x, y } = this.aim(e)
+     const p = this.press
+     if (!p) {
++      const central=this.hitCenter(x,y)?.kind;if(central!==this.hoverCenter){this.hoverCenter=central;this.stale=true}
+       const point = this.gizmo.axis ? undefined : this.hitPoint(x, y)
+       const i = this.gizmo.axis || point ? -1 : this.hit(x, y)
+       if (i !== this.hover || point !== this.hoverPoint) {
+@@ -508,11 +520,12 @@
+     if (!p.moved) {
+       p.moved = true
+       if (p.grab) {
+-        ed.select(p.grab.kind === 'point' ? -1 : p.grab.kind === 'tip' ? p.grab.limb.end : p.grab.limb.middle)
++        ed.select(p.grab.kind==='center' ? centerBone(ed.rig,p.grab.control)??-1 : p.grab.kind === 'point' ? -1 : p.grab.kind === 'tip' ? p.grab.limb.end : p.grab.limb.middle)
+         ed.setPlaying(false)
+-        ed.beginDrag(p.grab.kind === 'point' ? `Move ${p.grab.name.replace('_', ' ')}` : p.grab.kind === 'tip' ? `Move ${p.grab.limb.label.toLowerCase()}` : 'Swing joint')
++        ed.beginDrag(p.grab.kind==='center'?'全身連動控制':p.grab.kind === 'point' ? `Move ${p.grab.name.replace('_', ' ')}` : p.grab.kind === 'tip' ? `Move ${p.grab.limb.label.toLowerCase()}` : 'Swing joint')
+       }
+     }
++    if(p.grab?.kind==='center'){const hit=this.ray.ray.intersectPlane(p.grab.plane,new Vector3());if(hit)ed.pullCenter(p.grab.capture,hit.add(p.grab.offset));return}
+     if (p.grab?.kind === 'tip') {
+       const hit = this.ray.ray.intersectPlane(p.grab.plane, new Vector3())
+       if (hit) ed.moveTip(p.grab.limb, hit.add(p.grab.offset), p.grab.angle)
+@@ -554,6 +567,7 @@
+     }
+     if (e.type === 'pointercancel') return
+     const { x, y } = this.aim(e)
++    const central=this.hitCenter(x,y);if(central){this.ed.select(centerBone(this.ed.rig,central.kind)??-1);return}
+     const i = this.hit(x, y)
+     this.ed.select(i >= 0 ? i : this.pickMesh())
+   }
+@@ -727,7 +741,8 @@
+       }
+     }
+     ctx.globalAlpha = 1
+-    const h = byIndex.get(this.hover)
++    for(const c of this.centers()){const selected=ed.selected===centerBone(ed.rig,c.kind),s=selected||this.hoverCenter===c.kind?10:8.4;ctx.globalAlpha=ed.playing?.55:1;ctx.strokeStyle=selected?colors.accent:'#8af5ba';ctx.fillStyle='rgba(24,32,30,.72)';ctx.lineWidth=selected?3:2.5;ctx.beginPath();ctx.roundRect(c.x-s,c.y-s,s*2,s*2,4);ctx.fill();ctx.stroke();ctx.font='bold 11px system-ui';ctx.fillStyle='#c6ffdb';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(CENTER_LABELS[c.kind],c.x,c.y-s-2);ctx.textAlign='start'}
++    ctx.globalAlpha=1;const h = byIndex.get(this.hover)
+     if (h) this.drawLabel(ctx, h.x, h.y, h.tip?.label ?? ed.rig.nodes[h.i]!.label)
+   }
+   private drawLabel(ctx: CanvasRenderingContext2D, x: number, y: number, text: string): void {
+--- /dev/null
++++ b/src/core/center-controls.ts
+@@ -0,0 +1,36 @@
++import { Quaternion, Vector3 } from 'three'
++import type { HumanSlot,Limb,Rig } from './rig'
++import { bodyMarks } from './openpose'
++import { turnInWorld,worldPos,worldRot } from './ik'
++import { reach } from './pose'
++import type { Channel } from './types'
++export type CenterKind='head'|'chest'|'body'
++export const CENTER_LABELS:Record<CenterKind,string>={head:'頭頸',chest:'胸腔',body:'腰身'}
++const slot=(rig:Rig,k:HumanSlot)=>rig.human.get(k)
++const bone=(rig:Rig,i:number)=>rig.nodes[i]!.object
++export function centerBone(rig:Rig,kind:CenterKind):number|undefined{return kind==='head'?slot(rig,'center:head'):kind==='body'?slot(rig,'center:hips'):[...rig.human].filter(([s])=>s.startsWith('center:spine')).map(([,i])=>i).at(-1)}
++export function centerAnchor(rig:Rig,kind:CenterKind):Vector3|undefined{
++ const i=centerBone(rig,kind);if(i===undefined)return undefined
++ if(kind==='head'){return bodyMarks(rig).nose??worldPos(bone(rig,i)).add(new Vector3(0,rig.height*.04,0))}
++ if(kind==='chest'){const marks=bodyMarks(rig);if(marks.left_shoulder&&marks.right_shoulder){const shoulders=marks.left_shoulder.clone().add(marks.right_shoulder).multiplyScalar(.5);const h=slot(rig,'center:hips');return h===undefined?shoulders:shoulders.lerp(worldPos(bone(rig,h)),.19)} }
++ return worldPos(bone(rig,i))
++}
++export interface CenterCapture {rig:Rig;kind:CenterKind;anchor:Vector3;pose:{p:Vector3;q:Quaternion}[];feet:{limb:Limb;at:Vector3;q:Quaternion;hip:Vector3;length:number}[]}
++export function captureCenter(rig:Rig,kind:CenterKind):CenterCapture|undefined{
++ const anchor=centerAnchor(rig,kind);if(!anchor)return undefined
++ return {rig,kind,anchor,pose:rig.nodes.map(n=>({p:n.object.position.clone(),q:n.object.quaternion.clone()})),feet:rig.limbs.filter(l=>l.kind==='leg').map(l=>{const a=worldPos(bone(rig,l.upper)),b=worldPos(bone(rig,l.middle)),c=worldPos(bone(rig,l.end));return {limb:l,at:c,q:worldRot(bone(rig,l.end)),hip:a,length:a.distanceTo(b)+b.distanceTo(c)}})}
++}
++/** World-space central target dragging. No bone lengths, scales or mesh weights are changed; foot positions are preserved when reachable. */
++export function driveCenter(c:CenterCapture,to:Vector3):{changes:[number,Channel][];limited:boolean}{
++ const {rig,kind,pose}=c;const hips=slot(rig,'center:hips');const spine=[...rig.human].filter(([s])=>s.startsWith('center:spine')).map(([,i])=>i).sort((a,b)=>rig.nodes[a]!.depth-rig.nodes[b]!.depth)
++ let limited=false;const changes=new Map<string,[number,Channel]>();const add=(i:number,k:Channel)=>changes.set(i+'|'+k,[i,k]);
++ rig.nodes.forEach((n,i)=>{n.object.position.copy(pose[i]!.p);n.object.quaternion.copy(pose[i]!.q)});rig.root.updateMatrixWorld(true)
++ const target=c.anchor.clone().add(to.clone().sub(c.anchor).clampLength(0,rig.height*.42))
++ const turn=(i:number,w:number,max:number)=>{const o=bone(rig,i),now=centerAnchor(rig,kind)!.sub(worldPos(o)),want=target.clone().sub(worldPos(o));if(now.lengthSq()<1e-10||want.lengthSq()<1e-10)return;const q=new Quaternion().setFromUnitVectors(now.normalize(),want.normalize());turnInWorld(o,new Quaternion().slerp(q,w));const diff=pose[i]!.q.angleTo(o.quaternion),limit=max*Math.PI/180;if(diff>limit){o.quaternion.copy(pose[i]!.q.clone().slerp(o.quaternion,limit/diff));o.updateMatrixWorld(true);limited=true}add(i,'q')}
++ if(kind==='body'&&hips!==undefined){const o=bone(rig,hips),delta=target.sub(c.anchor);let lo=0,hi=1;const fits=(k:number)=>c.feet.every(f=>f.hip.clone().addScaledVector(delta,k).distanceTo(f.at)<=f.length*.9999+1e-4);if(!fits(1)){for(let i=0;i<16;i++){const mid=(lo+hi)*.5;if(fits(mid))lo=mid;else hi=mid}delta.multiplyScalar(lo);limited=true}const p=worldPos(o).add(delta);o.position.copy(o.parent?o.parent.worldToLocal(p):p);o.updateMatrixWorld(true);add(hips,'p')}
++ if(kind==='chest'){if(hips!==undefined)turn(hips,.12,12);for(const [k,i] of spine.entries())turn(i,1/(spine.length-k),45);}
++ if(kind==='head'){if(spine.length)turn(spine.at(-1)!,.12,12);const n=slot(rig,'center:neck'),h=slot(rig,'center:head');if(n!==undefined)turn(n,.48,30);if(h!==undefined)turn(h,1,45)}
++ if(kind!=='head')for(const f of c.feet){const l=f.limb;if(!reach(rig,l,f.at,f.q))limited=true;for(const i of [l.upper,l.middle,l.end])add(i,'q')}
++ rig.root.updateMatrixWorld(true)
++ return {changes:[...changes.values()],limited}
++}
+--- /dev/null
++++ b/test/center-controls.test.ts
+@@ -0,0 +1,14 @@
++import { describe,it,expect } from 'vitest'
++import { Vector3 } from 'three'
++import { captureCenter,centerAnchor,centerBone,driveCenter } from '../src/core/center-controls'
++import { makeMannequin } from '../src/core/mannequin'
++import { buildRig } from '../src/core/rig'
++import { worldPos } from '../src/core/ik'
++const make=()=>buildRig(makeMannequin())
++const length=(rig:ReturnType<typeof make>)=>rig.nodes.map(n=>n.parent>=0?worldPos(n.object).distanceTo(worldPos(rig.nodes[n.parent]!.object)):0)
++describe('three central linked controls',()=>{
++ it('creates distinct head chest hips anchors',()=>{const r=make();const a=['head','chest','body'].map(k=>centerAnchor(r,k as 'head'|'chest'|'body')!);expect(a[0]!.y).toBeGreaterThan(a[1]!.y);expect(a[1]!.y).toBeGreaterThan(a[2]!.y);expect(new Set(['head','chest','body'].map(k=>centerBone(r,k as 'head'|'chest'|'body'))).size).toBe(3)})
++ it('head drag turns multiple joints without altering translation or segment lengths',()=>{const r=make(),c=captureCenter(r,'head')!,before=length(r);const result=driveCenter(c,c.anchor.clone().add(new Vector3(.09,.015,.04)));expect(result.changes.length).toBeGreaterThan(1);expect(result.changes.every(([,k])=>k==='q')).toBe(true);expect(result.changes.some(([i])=>r.nodes[i]!.object.quaternion.angleTo(c.pose[i]!.q)>.01)).toBe(true);length(r).forEach((l,i)=>expect(l).toBeCloseTo(before[i]!,6))})
++ it('body handle lowers its hips and bends legs preserving foot targets',()=>{const r=make(),c=captureCenter(r,'body')!,a=centerAnchor(r,'body')!;const res=driveCenter(c,a.clone().add(new Vector3(.025,-.08,.02)));expect(res.changes.some(([i,k])=>i===centerBone(r,'body')&&k==='p')).toBe(true);expect(centerAnchor(r,'body')!.y).toBeLessThan(a.y-.05);for(const f of c.feet)expect(worldPos(r.nodes[f.limb.end]!.object).distanceTo(f.at)).toBeLessThan(.004)})
++ it('chest moves linked spine without length scaling, and repeats deterministically',()=>{const r=make(),c=captureCenter(r,'chest')!,before=length(r),t=c.anchor.clone().add(new Vector3(.08,0,.025));const res=driveCenter(c,t);expect(res.changes.length).toBeGreaterThan(2);const q=r.nodes.map(n=>n.object.quaternion.clone());driveCenter(c,t);q.forEach((x,i)=>expect(1-Math.abs(x.dot(r.nodes[i]!.object.quaternion))).toBeLessThan(1e-6));length(r).forEach((l,i)=>expect(l).toBeCloseTo(before[i]!,6))})
++})
+--- /dev/null
++++ b/src/core/vfx-config.ts
+@@ -0,0 +1,49 @@
++import { newId } from './types'
++export const VFX_KINDS = ['burst','flame','trail','lightning','taichi'] as const
++export type VfxKind = typeof VFX_KINDS[number]
++export type VfxVec = readonly [number, number, number]
++export interface VfxEffect {
++  readonly id: string; readonly name: string; readonly kind: VfxKind; readonly enabled: boolean
++  readonly anchor: string | null; readonly start: number; readonly end: number
++  readonly color: string; readonly secondary: string; readonly size: number; readonly count: number
++  readonly intensity: number; readonly speed: number; readonly direction: VfxVec; readonly offset: VfxVec
++}
++export interface VfxClip { readonly id: string; readonly name: string; readonly effects: readonly VfxEffect[] }
++export interface VfxDocument { readonly version: 1; readonly clips: readonly VfxClip[] }
++export const VFX_STORE = 'neko-animation-vfx-v1'
++export const VFX_MAX_BYTES = 1_000_000
++const MAX_CLIPS = 128, MAX_EFFECTS = 32, MAX_TOTAL = 512
++const color = (x: unknown): x is string => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x)
++const plain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
++const text = (x: unknown, max: number): x is string => typeof x === 'string' && x.length > 0 && x.length <= max
++const num = (v: unknown, a: number, b: number, integer = false): v is number => typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b && (!integer || Number.isInteger(v))
++const vec = (v: unknown, m: number): v is [number,number,number] => Array.isArray(v) && v.length === 3 && v.every((x) => num(x,-m,m))
++export const emptyVfx = (): VfxDocument => ({version:1,clips:[]})
++export const VFX_LABELS: Record<VfxKind,string> = {burst:'粒子爆發',flame:'火球／氣勁',trail:'光軌',lightning:'閃電',taichi:'太極陣'}
++export function makeVfx(kind: VfxKind, frame: number, last: number): VfxEffect {
++  const start = Math.max(0,Math.min(Math.round(last),Math.round(frame))),end = Math.min(Math.round(last),start+30)
++  const palette: Record<VfxKind,[string,string]> = {burst:['#ffb43b','#fff6ad'],flame:['#ff7b26','#fff1a0'],trail:['#57d9ff','#ffffff'],lightning:['#9c8dff','#e4f9ff'],taichi:['#fff1c4','#253353']}
++  return {id:newId('fx'),name:VFX_LABELS[kind],kind,enabled:true,anchor:null,start,end,color:palette[kind][0],secondary:palette[kind][1],size:kind==='taichi'?.9:.35,count:kind==='burst'?96:48,intensity:1,speed:1.5,direction:[0,1,0],offset:[0,kind==='taichi'?.025:1,0]}
++}
++function effect(v: unknown): VfxEffect {
++  if(!plain(v)||!text(v.id,100)||!text(v.name,100)||!VFX_KINDS.includes(v.kind as VfxKind)||typeof v.enabled!=='boolean'||(v.anchor!==null&&!text(v.anchor,512))||!num(v.start,0,100000,true)||!num(v.end,v.start,100000,true)||!color(v.color)||!color(v.secondary)||!num(v.size,.01,10)||!num(v.count,1,384,true)||!num(v.intensity,0,2)||!num(v.speed,0,12)||!vec(v.direction,1)||!vec(v.offset,20))throw new Error('特效設定無效：請檢查幀數、顏色、數值範圍與關節。')
++  return {id:v.id,name:v.name,kind:v.kind as VfxKind,enabled:v.enabled,anchor:v.anchor as string|null,start:v.start,end:v.end,color:v.color,secondary:v.secondary,size:v.size,count:v.count,intensity:v.intensity,speed:v.speed,direction:[...v.direction],offset:[...v.offset]}
++}
++export function validateVfx(v: unknown): VfxDocument {
++  if(!plain(v)||v.version!==1||!Array.isArray(v.clips)||v.clips.length>MAX_CLIPS)throw new Error('不支援的特效資料格式。')
++  const ids = new Set<string>();let total=0
++  const clips = v.clips.map((c: unknown): VfxClip=>{
++    if(!plain(c)||!text(c.id,512)||!text(c.name,200)||ids.has(c.id)||!Array.isArray(c.effects)||c.effects.length>MAX_EFFECTS)throw new Error('招式特效資料無效或超出限制。')
++    ids.add(c.id);total+=c.effects.length;if(total>MAX_TOTAL)throw new Error('特效數量超過512項。');const effects=c.effects.map(effect);if(new Set(effects.map(e=>e.id)).size!==effects.length)throw new Error('特效識別碼重複。');return{id:c.id,name:c.name,effects}
++  });return {version:1,clips}
++}
++export function parseVfx(s: string): VfxDocument {if(s.length>VFX_MAX_BYTES)throw new Error('特效檔超過1 MB限制。');return validateVfx(JSON.parse(s) as unknown)}
++export function effectsOf(d: VfxDocument, id: string): readonly VfxEffect[] {return d.clips.find(c=>c.id===id)?.effects??[]}
++export function putEffects(d: VfxDocument, clip: {id:string;name:string}, effects: readonly VfxEffect[]): VfxDocument {
++  const clips=d.clips.filter(c=>c.id!==clip.id);if(effects.length)clips.push({id:clip.id,name:clip.name,effects});return validateVfx({version:1,clips})
++}
++export function activeVfx(e: VfxEffect, frame: number, last: number): boolean {return e.enabled&&Number.isFinite(frame)&&frame>=e.start&&frame<=Math.min(last,e.end)&&e.intensity>0}
++export function vfxProgress(e: VfxEffect, frame: number, fps: number): {u:number;seconds:number} {return {u:Math.max(0,Math.min(1,(frame-e.start)/Math.max(1,e.end-e.start))),seconds:Math.max(0,frame-e.start)/Math.max(1,fps)}}
++export interface VfxStorage {getItem(key:string):string|null;setItem(key:string,value:string):void}
++export function readVfx(storage: VfxStorage): VfxDocument {const raw=storage.getItem(VFX_STORE);return raw?parseVfx(raw):emptyVfx()}
++export function writeVfx(storage: VfxStorage,d: VfxDocument): void {const serialized=JSON.stringify(validateVfx(d));if(serialized.length>VFX_MAX_BYTES)throw new Error('特效設定超過1 MB，請先刪除不需要的項目。');storage.setItem(VFX_STORE,serialized)}
+--- /dev/null
++++ b/src/core/vfx-preview.ts
+@@ -0,0 +1,38 @@
++import { AdditiveBlending, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, PointsMaterial, Quaternion, RingGeometry, Shape, ShapeGeometry, SphereGeometry, Vector3, type Material, type Object3D } from 'three'
++import { activeVfx, vfxProgress, type VfxEffect } from './vfx-config'
++import type { Rig } from './rig'
++const UP=new Vector3(0,1,0),TAU=Math.PI*2
++function seed(id: string): number {let n=2166136261;for(const c of id)n=Math.imul(n^c.charCodeAt(0),16777619);return n>>>0}
++function random(n:number): number {n=Math.imul(n^(n>>>16),0x45d9f3b);n=Math.imul(n^(n>>>16),0x45d9f3b);return ((n^(n>>>16))>>>0)/4294967296}
++const direction=(e:VfxEffect)=>{const v=new Vector3(...e.direction);return v.lengthSq()>1e-9?v.normalize():UP.clone()}
++const alpha=(e:VfxEffect,u:number)=>{const fade=e.kind==='lightning'&&e.end>e.start?Math.max(0,Math.min(1,u/.08,(1-u)/.23)):1;return Math.max(0,Math.min(1,e.intensity*(.40+.60*Math.sin(Math.PI*u))))*fade}
++const mat=(c:string,opacity=1)=>new MeshBasicMaterial({color:c,transparent:true,opacity,depthWrite:false,blending:AdditiveBlending})
++const clear=(o:Object3D)=>{o.traverse(child=>{const m=child as Mesh;if(m.geometry)m.geometry.dispose();if(child instanceof InstancedMesh)child.dispose();const materials=m.material as Material|Material[]|undefined;if(Array.isArray(materials))materials.forEach(x=>x.dispose());else materials?.dispose()});o.removeFromParent()}
++interface Entry { root:Group; signature:string; paint:(e:VfxEffect,frame:number,fps:number)=>void }
++function points(e:VfxEffect,root:Group): Entry['paint'] {
++  const geometry=new BufferGeometry(),positions=new Float32Array(e.count*3),colors=new Float32Array(e.count*3);geometry.setAttribute('position',new BufferAttribute(positions,3));geometry.setAttribute('color',new BufferAttribute(colors,3));const material=new PointsMaterial({size:.04,vertexColors:true,transparent:true,depthWrite:false,blending:AdditiveBlending,sizeAttenuation:true});const object=new Points(geometry,material);object.frustumCulled=false;root.add(object);const s=seed(e.id),dirs=Array.from({length:e.count},(_,i)=>{const y=random(s+i*13)*2-1,a=TAU*random(s+i*17+11),r=Math.sqrt(1-y*y);return new Vector3(r*Math.cos(a),y,r*Math.sin(a))});return (fx,frame,fps)=>{const {u,seconds}=vfxProgress(fx,frame,fps),dir=direction(fx),a=new Color(fx.color),b=new Color(fx.secondary);let q=new Vector3();for(let i=0;i<fx.count;i++){const life=.32+.68*random(s+i*31+23),d=dirs[i]!;const r=fx.size*(.12+seconds*fx.speed)*life*(fx.kind==='flame'?.45:1);q.copy(d).multiplyScalar(r).addScaledVector(dir,fx.size*seconds*fx.speed*(fx.kind==='flame'?1.3:.48));q.y-=fx.kind==='burst'?.12*seconds*seconds:0;positions.set(q.toArray(),i*3);const c=a.clone().lerp(b,random(s+i*7+87));colors.set(c.toArray(),i*3)}geometry.attributes.position!.needsUpdate=true;geometry.attributes.color!.needsUpdate=true;material.opacity=alpha(fx,u);material.size=Math.max(.012,fx.size*(fx.kind==='flame'?.15:.09));}
++}
++function line(e:VfxEffect,root:Group):Entry['paint']{
++ const n=Math.max(3,Math.min(128,e.count)),array=new Float32Array(n*3),g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(array,3));const m=new LineBasicMaterial({color:e.color,transparent:true,depthWrite:false,blending:AdditiveBlending}),l=new Line(g,m);l.frustumCulled=false;root.add(l);
++ const ng=new BufferGeometry(),na=new Float32Array((n-1)*6);ng.setAttribute('position',new BufferAttribute(na,3));const nm=new LineBasicMaterial({color:e.secondary,transparent:true,depthWrite:false,blending:AdditiveBlending}),nl=new LineSegments(ng,nm);nl.frustumCulled=false;root.add(nl);
++ // Actual 3D volumetric tubes, not WebGL lineWidth (which is usually only 1px).
++ // The thin bright core and wide translucent colored halo share the same bolts.
++ const electrical=e.kind==='lightning',core=electrical?new InstancedMesh(new CylinderGeometry(1,1,1,6,1,true),mat(e.secondary),n-1):null,halo=electrical?new InstancedMesh(new CylinderGeometry(1,1,1,8,1,true),mat(e.color),n-1):null;
++ if(core&&halo){core.frustumCulled=halo.frustumCulled=false;root.add(core,halo)}
++ const s=seed(e.id),matrix=new Matrix4(),rotation=new Quaternion(),pa=new Vector3(),pb=new Vector3(),axis=new Vector3(),mid=new Vector3(),scale=new Vector3();
++ return(fx,frame,fps)=>{const {u,seconds}=vfxProgress(fx,frame,fps),dir=direction(fx),cross=new Vector3().crossVectors(dir,Math.abs(dir.y)>.93?new Vector3(1,0,0):UP).normalize(),side=new Vector3().crossVectors(dir,cross).normalize(),len=fx.size*(1+fx.speed*.5)*(fx.kind==='trail'?(.6+u):1),p=new Vector3(),phase=Math.floor(seconds*24);for(let i=0;i<n;i++){const t=i/(n-1),env=Math.sin(Math.PI*t),j=electrical?random(s+i*101+phase*911)-.5:Math.sin(t*TAU*1.5-seconds*fx.speed*3)*.35;p.copy(dir).multiplyScalar(t*len).addScaledVector(cross,env*j*fx.size*.75).addScaledVector(side,electrical?env*(random(s+i*37+phase*577)-.5)*fx.size*.8:env*Math.cos(t*TAU+seconds)*fx.size*.18);array.set(p.toArray(),i*3)}
++ for(let i=0;i<n-1;i++){pa.fromArray(array,i*3);pb.fromArray(array,(i+1)*3);if(electrical&&i%3===1){const branch=pb.clone().addScaledVector(cross,(random(s+i*61+phase*487)-.5)*fx.size*.7).addScaledVector(side,(random(s+i*29+phase*1103)-.5)*fx.size*.38);na.set(pa.toArray(),i*6);na.set(branch.toArray(),i*6+3)}else{na.set(pa.toArray(),i*6);na.set(pb.toArray(),i*6+3)}if(core&&halo){axis.copy(pb).sub(pa);mid.copy(pa).add(pb).multiplyScalar(.5);const length=Math.max(.00001,axis.length());rotation.setFromUnitVectors(UP,axis.normalize());const radius=Math.max(.0015,fx.size*.008);scale.set(radius,length,radius);matrix.compose(mid,rotation,scale);core.setMatrixAt(i,matrix);scale.set(radius*4,length,radius*4);halo.setMatrixAt(i,matrix.compose(mid,rotation,scale));}}
++ g.attributes.position!.needsUpdate=true;ng.attributes.position!.needsUpdate=true;m.color.set(electrical?fx.secondary:fx.color);nm.color.set(electrical?fx.color:fx.secondary);const opacity=alpha(fx,u);m.opacity=opacity;nm.opacity=opacity*(electrical?.48:.65);if(core&&halo){core.instanceMatrix.needsUpdate=halo.instanceMatrix.needsUpdate=true;core.material.color.set(fx.secondary);halo.material.color.set(fx.color);core.material.opacity=opacity*.9;halo.material.opacity=opacity*.22}}
++}
++function taichi(e:VfxEffect,root:Group):Entry['paint']{
++ const plane=new Group();plane.rotation.x=-Math.PI/2;root.add(plane);const black=new Color(e.secondary),white=new Color(e.color);const base=new Mesh(new CircleGeometry(1,96),new MeshBasicMaterial({color:black,transparent:true,depthWrite:false,opacity:.85}));plane.add(base);const shape=new Shape();shape.moveTo(0,1);shape.absarc(0,0,1,Math.PI/2,Math.PI*1.5,false);shape.absarc(0,-.5,.5,-Math.PI/2,Math.PI/2,false);shape.absarc(0,.5,.5,-Math.PI/2,Math.PI/2,true);const half=new Mesh(new ShapeGeometry(shape,48),new MeshBasicMaterial({color:white,transparent:true,depthWrite:false,opacity:.85}));half.position.z=.002;plane.add(half);const a=new Mesh(new CircleGeometry(.115,32),new MeshBasicMaterial({color:black,transparent:true,depthWrite:false})),b=new Mesh(new CircleGeometry(.115,32),new MeshBasicMaterial({color:white,transparent:true,depthWrite:false}));a.position.set(0,-.5,.004);b.position.set(0,.5,.004);plane.add(a,b);const ring=new Mesh(new RingGeometry(1.035,1.085,96),mat(e.color,.9));ring.position.z=.006;plane.add(ring);const ticks=new Group();plane.add(ticks);for(let i=0;i<Math.min(64,e.count);i++){const t=new Mesh(new RingGeometry(1.15,1.21,3,1,i*TAU/Math.min(64,e.count),.05),mat(i%2?e.color:e.secondary));ticks.add(t)}return(fx,frame,fps)=>{const {u,seconds}=vfxProgress(fx,frame,fps);plane.scale.setScalar(fx.size*(.85+.15*Math.sin(Math.PI*u)));plane.rotation.z=seconds*fx.speed*.55;const opacity=alpha(fx,u);base.material.color.set(fx.secondary);half.material.color.set(fx.color);a.material.color.set(fx.secondary);b.material.color.set(fx.color);ring.material.color.set(fx.color);for(const x of [base,half,a,b,ring])x.material.opacity=opacity;ticks.children.forEach((x,i)=>{const material=(x as Mesh).material as MeshBasicMaterial;material.color.set(i%2?fx.color:fx.secondary);material.opacity=opacity*.7})}
++}
++function create(e:VfxEffect):Entry {const root=new Group();root.name='特效：'+e.name;let paint:Entry['paint'];if(e.kind==='taichi')paint=taichi(e,root);else if(e.kind==='trail'||e.kind==='lightning')paint=line(e,root);else if(e.kind==='flame'){const core=new Mesh(new SphereGeometry(1,20,12),mat(e.secondary,.75)),halo=new Mesh(new SphereGeometry(1,20,12),mat(e.color,.35));root.add(core,halo);const particle=points(e,root);paint=(fx,f,fps)=>{const{u,seconds}=vfxProgress(fx,f,fps),dir=direction(fx);const q=dir.multiplyScalar(seconds*fx.speed*fx.size);core.position.copy(q);halo.position.copy(q);core.scale.setScalar(fx.size*(.18+.11*Math.sin(Math.PI*u)));halo.scale.setScalar(fx.size*(.35+.15*Math.sin(Math.PI*u)));core.material.color.set(fx.secondary);halo.material.color.set(fx.color);core.material.opacity=alpha(fx,u)*.9;halo.material.opacity=alpha(fx,u)*.30;particle(fx,f,fps)}}else paint=points(e,root);return{root,signature:e.kind+':'+e.count,paint}}
++export class VfxPreview {
++ readonly group=new Group(); private entries=new Map<string,Entry>();constructor(){this.group.name='招式3D特效預覽'}
++ update(effects:readonly VfxEffect[],frame:number,clip:{fps:number;length:number},rig?:Pick<Rig,'byKey'|'nodes'>):void{
++   const desired=new Set(effects.map(e=>e.id));for(const [id,o] of this.entries)if(!desired.has(id)){clear(o.root);this.entries.delete(id)}
++   for(const e of effects){let item=this.entries.get(e.id);if(item&&item.signature!==e.kind+':'+e.count){clear(item.root);this.entries.delete(e.id);item=undefined}if(!item){item=create(e);this.entries.set(e.id,item);this.group.add(item.root)}item.root.name='特效：'+e.name;const index=e.anchor===null?undefined:rig?.byKey.get(e.anchor),bone=index===undefined?null:rig?.nodes[index]?.object;item.root.visible=activeVfx(e,frame,clip.length)&&(e.anchor===null||!!bone);if(!item.root.visible)continue;const pos=new Vector3(...e.offset),q=new Quaternion();if(bone){bone.updateWorldMatrix(true,false);bone.localToWorld(pos);bone.getWorldQuaternion(q)}this.group.updateWorldMatrix(true,false);item.root.position.copy(this.group.worldToLocal(pos));item.root.quaternion.copy(this.group.getWorldQuaternion(new Quaternion()).invert().multiply(q));item.paint(e,frame,clip.fps)}
++ }
++ dispose():void{for(const o of this.entries.values())clear(o.root);this.entries.clear();this.group.removeFromParent()}
++}
+--- /dev/null
++++ b/src/app/vfx-studio.ts
+@@ -0,0 +1,57 @@
++import { VfxPreview } from '../core/vfx-preview'
++import { effectsOf, emptyVfx, makeVfx, parseVfx, putEffects, readVfx, validateVfx, VFX_KINDS, VFX_LABELS, VFX_MAX_BYTES, writeVfx, type VfxDocument, type VfxEffect, type VfxKind, type VfxStorage, type VfxVec } from '../core/vfx-config'
++import type { Rig } from '../core/rig'
++import { newId } from '../core/types'
++import type { Clip } from '../core/types'
++import type { Editor } from './editor'
++import { zhText } from './zh-TW'
++const element = <K extends keyof HTMLElementTagNameMap>(tag:K,text?:string):HTMLElementTagNameMap[K]=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e}
++const button=(text:string,fn:()=>void)=>{const b=element('button',text);b.type='button';b.addEventListener('click',fn);return b}
++const select=(options:readonly [string,string][],value:string)=>{const el=element('select');for(const [v,l]of options){const o=element('option',l);o.value=v;el.append(o)}el.value=value;return el}
++const row=(label:string,input:HTMLElement)=>{const wrap=element('label');wrap.style.cssText='display:grid;grid-template-columns:minmax(84px,1fr) minmax(0,1.5fr);gap:8px;align-items:center;margin:5px 0;font-size:13px';wrap.append(element('span',label),input);input.style.maxWidth='100%';return wrap}
++const bar=(...children:HTMLElement[])=>{const el=element('div');el.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:6px 0';el.append(...children);return el}
++const failure=(err:unknown)=>err instanceof Error?err.message:String(err)
++export class VfxStudio {
++ readonly root=element('div');readonly preview=new VfxPreview();readonly panel=element('section');private readonly body=element('div');private readonly state=element('p');private readonly status=element('p');private readonly launch:HTMLButtonElement;private doc:VfxDocument=emptyVfx();private storage?:VfxStorage;private picked='';private visible=false;private clipId='';private kind:VfxKind='burst';private currentRig?:Rig;private lastFrame=0
++ constructor(private readonly ed:Editor,private readonly redraw:()=>void=()=>{}){
++  this.root.className='vfx-studio';this.root.style.display='inline-flex';this.launch=button('3D 特效',()=>this.open(!this.visible));this.launch.setAttribute('aria-expanded','false');this.launch.title='新增、調整及逐幀預覽招式的3D特效';this.root.append(this.launch,this.panel);this.panel.setAttribute('role','region');this.panel.setAttribute('aria-label','3D特效工作室');this.panel.className='vfx-studio-panel';this.panel.style.cssText='display:none;position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));width:min(350px,calc(100vw - 20px));max-height:min(68vh,620px);overflow:auto;z-index:90;box-sizing:border-box;background:var(--panel,#192335);color:var(--text,#ecf0f6);border:1px solid var(--line,#4e6480);border-radius:12px;padding:11px;box-shadow:0 6px 22px #0008;font-size:13px';if(window.innerWidth<650)this.panel.style.maxHeight='min(44vh,440px)';this.panel.append(bar(element('strong','3D 特效工作室'),button('關閉',()=>this.open(false))),this.state,this.body,this.status);this.state.style.cssText='font-size:12px;line-height:1.5;margin:4px 0';this.status.style.cssText='font-size:12px;line-height:1.4;overflow-wrap:anywhere;margin:6px 0';this.status.setAttribute('role','status');
++  try{this.storage=window.localStorage;this.doc=readVfx(this.storage);this.message('特效獨立保存於本機瀏覽器，可匯出設定。')}catch(e){this.message('無法載入本機特效設定：'+failure(e),true)}
++  this.refresh()
++ }
++ private message(text:string,bad=false):void{this.status.textContent=text;this.status.style.color=bad?'#ff9292':'#8de2c1'}
++ private save():void{try{if(!this.storage)throw new Error('瀏覽器儲存不可用，請匯出JSON備份。');writeVfx(this.storage,this.doc);this.message('已儲存本機特效設定。')}catch(e){this.message('設定仍可預覽，但未寫入本機：'+failure(e),true)}}
++ get document():VfxDocument{return validateVfx(this.doc)}
++ /** For a project host that chooses to keep a VFX sidecar alongside the original project. */
++ setDocument(d:unknown,save=true):void{this.doc=validateVfx(d);this.picked='';if(save)this.save();this.refresh();this.redraw()}
++ private clipKey(clip:Clip=this.ed.clip):string{const role=this.ed.model.file;const same=this.ed.clips.filter(c=>c.name===clip.name);return (role.name+'|'+(role.data?.byteLength??0)+'|'+clip.name+'|'+Math.max(0,same.findIndex(c=>c.id===clip.id))).slice(0,512)}
++ private clipRecord(clip:Clip=this.ed.clip){return{id:this.clipKey(clip),name:clip.name}}
++ private list():readonly VfxEffect[]{return effectsOf(this.doc,this.clipKey())}
++ private go(f:number):void{if(this.ed.unkeyed){this.message('此幀骨架尚未儲存，請關閉面板後先儲存此幀。',true);return}this.ed.setFrame(f)}
++ private togglePlay():void{if(this.ed.unkeyed){this.message('請先儲存此幀骨架再播放。',true);return}this.ed.setPlaying(!this.ed.playing);this.refresh();this.redraw()}
++ private replace(effects:readonly VfxEffect[],build=true):void{try{this.doc=putEffects(this.doc,this.clipRecord(),effects);this.save();if(build)this.refresh();this.redraw()}catch(e){this.message(failure(e),true);if(build)this.refresh()}}
++ private edit(id:string,patch:Partial<VfxEffect>,build=false):void{this.replace(this.list().map(e=>e.id===id?{...e,...patch}:e),build)}
++ private add():void{const e=makeVfx(this.kind,this.ed.wholeFrame,this.ed.clip.length);this.picked=e.id;this.replace([...this.list(),e])}
++ private clone(e:VfxEffect):void{const copy={...e,id:newId('fx'),name:(e.name+'（副本）').slice(0,100)};this.picked=copy.id;this.replace([...this.list(),copy])}
++ private remove(e:VfxEffect):void{this.picked='';this.replace(this.list().filter(x=>x.id!==e.id))}
++ private anchorLabel(anchor:string|null):string{if(anchor===null)return '世界座標';const rig=this.currentRig??this.ed.rig;const i=rig.byKey.get(anchor);return i===undefined?'未找到關節：'+anchor:rig.nodes[i]!.label}
++ open(on=true):void{this.visible=on;this.panel.style.display=on?'block':'none';this.launch.setAttribute('aria-expanded',String(on));if(on)this.refresh()}
++ refresh():void{
++  const clip=this.ed.clip;if(this.clipId!==clip.id){this.clipId=clip.id;this.picked=''}this.state.textContent=`目前招式：${zhText(clip.name)}｜${Math.round(this.lastFrame)} / ${clip.length} 幀｜${clip.fps} fps`;if(!this.visible)return;
++  const list=this.list();if(!list.some(e=>e.id===this.picked))this.picked=list[0]?.id??'';const selected=list.find(e=>e.id===this.picked);this.body.replaceChildren();const kinds=select(VFX_KINDS.map(k=>[k,VFX_LABELS[k]]),this.kind);kinds.setAttribute('aria-label','新增特效類型');kinds.addEventListener('change',()=>{this.kind=kinds.value as VfxKind});this.body.append(bar(kinds,button('＋ 新增特效',()=>this.add())));
++  if(list.length){const choose=select(list.map(e=>[e.id,`${e.enabled?'●':'○'} ${e.name}｜${e.start}–${e.end} 幀`]),this.picked);choose.style.width='100%';choose.addEventListener('change',()=>{this.picked=choose.value;this.refresh()});this.body.append(row('選取特效',choose))}else this.body.append(element('p','目前招式沒有特效。請選擇類型並新增。'));
++  if(selected)this.controls(selected)
++  this.body.append(bar(button('上一幀',()=>this.go(this.ed.wholeFrame-1)),button('下一幀',()=>this.go(this.ed.wholeFrame+1)),button(this.ed.playing?'暫停':'播放／暫停',()=>this.togglePlay())),bar(button('保存',()=>this.save()),button('匯出本招',()=>this.export(true)),button('匯出全部 JSON',()=>this.export(false)),button('匯入 JSON',()=>this.importFile(false)),button('匯入至本招',()=>this.importFile(true))))
++  const note=element('p','特效只預覽及儲存設定，不會改變角色骨架或原動作。GLB 匯出不會自動烘焙粒子；可匯出 JSON 搭配遊戲整合。');note.style.cssText='font-size:11px;opacity:.83;line-height:1.5';this.body.append(note)
++ }
++ private controls(e:VfxEffect):void{
++  const name=element('input');name.value=e.name;name.maxLength=100;name.addEventListener('change',()=>this.edit(e.id,{name:name.value.trim()||e.name},true));const enabled=element('input');enabled.type='checkbox';enabled.checked=e.enabled;enabled.addEventListener('change',()=>this.edit(e.id,{enabled:enabled.checked},true));const kind=select(VFX_KINDS.map(k=>[k,VFX_LABELS[k]]),e.kind);kind.addEventListener('change',()=>this.edit(e.id,{kind:kind.value as VfxKind},true));const rig=this.currentRig??this.ed.rig;const options:[string,string][]=[['','世界座標（不跟隨角色）'],...rig.nodes.map(n=>[n.key,n.label] as [string,string])];if(e.anchor!==null&&!rig.byKey.has(e.anchor))options.push([e.anchor,'⚠ '+this.anchorLabel(e.anchor)]);const anchor=select(options,e.anchor??'');anchor.setAttribute('aria-label','依附關節');anchor.addEventListener('change',()=>this.edit(e.id,{anchor:anchor.value||null}));this.body.append(row('名稱',name),row('啟用',enabled),row('類型',kind),row('依附關節',anchor));
++  const number=(key:'start'|'end'|'size'|'count'|'intensity'|'speed',label:string,min:number,max:number,step:number)=>{const x=element('input');x.type='number';x.min=String(min);x.max=String(max);x.step=String(step);x.value=String(e[key]);x.addEventListener('change',()=>{const v=Number(x.value);if(!Number.isFinite(v)||v<min||v>max){x.value=String(e[key]);this.message('輸入超出範圍：'+label,true);return}if(key==='start'){this.edit(e.id,{start:Math.round(v),end:Math.max(Math.round(v),e.end)},true)}else if(key==='end'){this.edit(e.id,{end:Math.round(v),start:Math.min(Math.round(v),e.start)},true)}else this.edit(e.id,{[key]:key==='count'?Math.round(v):v})});this.body.append(row(label,x))}
++  number('start','起始幀',0,this.ed.clip.length,1);number('end','結束幀（含）',0,this.ed.clip.length,1);this.body.append(bar(button('跳至起始幀',()=>this.go(e.start)),button('跳至結束幀',()=>this.go(e.end))));
++  const color=(key:'color'|'secondary',label:string)=>{const x=element('input');x.type='color';x.value=e[key];x.addEventListener('input',()=>this.edit(e.id,{[key]:x.value}));this.body.append(row(label,x))};color('color','主色');color('secondary','次色');number('size','尺寸（公尺）',.01,10,.01);number('count','粒子／段數',1,384,1);number('intensity','強度',0,2,.05);number('speed','速度',0,12,.1)
++  const vec=(key:'direction'|'offset',title:string,max:number)=>{const wrap=element('div');wrap.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px';for(let i=0;i<3;i++){const input=element('input');input.type='number';input.min=String(-max);input.max=String(max);input.step='.05';input.value=String(e[key][i]);input.title=['X','Y','Z'][i]!;input.setAttribute('aria-label',title+' '+input.title);input.style.width='100%';input.addEventListener('change',()=>{const current=this.list().find(f=>f.id===e.id);if(!current)return;const v=Number(input.value);if(!Number.isFinite(v)||Math.abs(v)>max){input.value=String(current[key][i]);this.message('向量超出範圍。',true);return}const values=[...current[key]] as [number,number,number];values[i]=v;this.edit(e.id,{[key]:values as VfxVec})});wrap.append(input)}this.body.append(row(title+' X/Y/Z',wrap))};vec('direction','方向',1);vec('offset','位移（公尺）',20);this.body.append(bar(button('複製',()=>this.clone(e)),button('刪除選取特效',()=>this.remove(e))))
++ }
++ private export(currentOnly:boolean):void{const d=currentOnly?putEffects(emptyVfx(),this.clipRecord(),this.list()):this.doc,blob=new Blob([JSON.stringify(d,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download=currentOnly?'neko-vfx-'+this.ed.clip.name.replace(/[\\/:*?"<>|]/g,'_')+'.json':'neko-vfx-all.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);this.message('已下載特效 JSON。')}
++ private importFile(currentOnly:boolean):void{const input=element('input');input.type='file';input.accept='.json,application/json';input.addEventListener('change',async()=>{const f=input.files?.[0];if(!f)return;try{if(f.size>VFX_MAX_BYTES)throw new Error('特效檔超過1 MB限制。');const incoming=parseVfx(await f.text());let d=this.doc;if(currentOnly){if(incoming.clips.length!==1)throw new Error('匯入至本招請選擇只含一個招式的 JSON。');const existing=this.list(),items=incoming.clips[0]!.effects.map(e=>({...e,id:newId('fx')}));d=putEffects(d,this.clipRecord(),[...existing,...items])}else for(const c of incoming.clips){const previous=effectsOf(d,c.id),ids=new Set(previous.map(e=>e.id));d=putEffects(d,c,[...previous,...c.effects.map(e=>ids.has(e.id)?{...e,id:newId('fx')}:e)])}this.setDocument(d);this.message('已匯入特效；既有特效保留。')}catch(e){this.message('匯入失敗：'+failure(e),true)}});input.click()}
++ update(clip:Clip=this.ed.clip,frame:number=this.ed.frame,rig:Rig=this.ed.rig):void{const changed=this.clipId!==clip.id||this.currentRig!==rig;this.currentRig=rig;this.lastFrame=frame;if(changed)this.refresh();else this.state.textContent=`目前招式：${zhText(clip.name)}｜${Math.round(frame)} / ${clip.length} 幀｜${clip.fps} fps`;this.preview.update(effectsOf(this.doc,this.clipKey(clip)),frame,clip,rig)}
++ dispose():void{this.preview.dispose();this.root.remove()}
++}
+--- /dev/null
++++ b/test/vfx-studio.test.ts
+@@ -0,0 +1,19 @@
++import { describe, expect, it } from 'vitest'
++import { Group, Bone, Vector3, Quaternion, Mesh, Material, InstancedMesh, Points, type Object3D } from 'three'
++import { activeVfx, effectsOf, emptyVfx, makeVfx, parseVfx, putEffects, readVfx, validateVfx, vfxProgress, VFX_KINDS, VFX_STORE, writeVfx, type VfxEffect } from '../src/core/vfx-config'
++import { VfxPreview } from '../src/core/vfx-preview'
++import type { Rig } from '../src/core/rig'
++const clip={id:'一招',name:'雲手',length:60,fps:30},other={id:'二招',name:'推山',length:45,fps:30}
++const fx=(kind:'burst'|'flame'|'trail'|'lightning'|'taichi'='burst'):VfxEffect=>({...makeVfx(kind,10,clip.length),id:'test-'+kind,start:10,end:40})
++const rig=(bone:Bone):Pick<Rig,'byKey'|'nodes'>=>({byKey:new Map([['hand',0]]),nodes:[{key:'hand',label:'手',object:bone,parent:-1,depth:0,rest:{p:new Vector3(),q:new Quaternion(),s:new Vector3(1,1,1)},restWorldP:new Vector3(),restWorldQ:new Quaternion()}]})
++const descendants=(root:Object3D)=>{const list:Object3D[]=[];root.traverse(o=>list.push(o));return list}
++describe('3D 特效：配置與存取',()=>{
++ it('inclusive time window, disabled and zero intensity, fractional frames, one frame',()=>{const e=fx();expect(activeVfx(e,9.999,60)).toBe(false);expect(activeVfx(e,10,60)).toBe(true);expect(activeVfx(e,39.7,60)).toBe(true);expect(activeVfx(e,40,60)).toBe(true);expect(activeVfx(e,40.001,60)).toBe(false);expect(activeVfx(e,31,30)).toBe(false);expect(activeVfx({...e,enabled:false},20,60)).toBe(false);expect(activeVfx({...e,intensity:0},20,60)).toBe(false);expect(activeVfx({...e,start:20,end:20},20,60)).toBe(true);expect(vfxProgress(e,25,30)).toEqual({u:.5,seconds:.5})})
++ it('separate clips, JSON reload and localStorage non-destructive roundtrip',()=>{const a=putEffects(emptyVfx(),clip,[fx()]),b=putEffects(a,other,[fx('flame')]);expect(effectsOf(b,clip.id).map(x=>x.kind)).toEqual(['burst']);expect(effectsOf(b,other.id).map(x=>x.kind)).toEqual(['flame']);const data=new Map<string,string>(),storage={getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v)}};writeVfx(storage,b);expect(data.has(VFX_STORE)).toBe(true);expect(readVfx(storage)).toEqual(b);expect(parseVfx(JSON.stringify(b))).toEqual(b);expect(effectsOf(putEffects(b,other,[]),clip.id)).toHaveLength(1)})
++ it('rejects unsafe invalid numeric values, wrong versions, excessive count, duplicate ids, bad colors and oversize JSON',()=>{for(const patch of [{count:385},{size:0},{size:NaN},{start:42,end:41},{color:'javascript:alert(1)'},{offset:[0,0,Infinity]},{direction:[2,0,0]},{kind:'unknown'},{anchor:{}}])expect(()=>putEffects(emptyVfx(),clip,[{...fx(),...patch} as VfxEffect])).toThrow();expect(()=>putEffects(emptyVfx(),clip,[fx(),fx()])).toThrow();expect(()=>validateVfx({version:2,clips:[]})).toThrow();expect(()=>parseVfx('x'.repeat(1_000_001))).toThrow();expect(()=>putEffects(emptyVfx(),clip,Array.from({length:33},(_,i)=>({...fx(),id:String(i)})))).toThrow()})
++})
++describe('actual Three scene objects',()=>{
++ it('all five kinds instantiate actual geometry in frame and hide outside',()=>{const p=new VfxPreview(),list=VFX_KINDS.map(k=>fx(k));p.update(list,24,clip);expect(p.group.children).toHaveLength(5);for(const root of p.group.children){expect(root.visible).toBe(true);expect(descendants(root).some(o=>'geometry'in o)).toBe(true)}expect(descendants(p.group).filter(o=>o instanceof InstancedMesh)).toHaveLength(2);p.update(list,41,clip);expect(p.group.children.every(o=>!o.visible)).toBe(true);p.update(list,10,clip);expect(p.group.children.every(o=>o.visible)).toBe(true);p.dispose();expect(p.group.children).toHaveLength(0)})
++ it('rewinding is deterministic, world and joint attachment use actual transforms',()=>{const p=new VfxPreview(),scene=new Group(),parent=new Group(),hand=new Bone();scene.add(parent,p.group);parent.position.set(2,1,-1);hand.position.set(1,2,3);hand.rotation.y=Math.PI/2;parent.add(hand);scene.updateMatrixWorld(true);const e={...fx(),anchor:'hand',offset:[0,0,1] as const};p.update([e],25,clip,rig(hand));expect(p.group.children[0]!.getWorldPosition(new Vector3()).distanceTo(hand.localToWorld(new Vector3(0,0,1)))).toBeLessThan(1e-8);const points=descendants(p.group).find(o=>o instanceof Points) as Points;const coords=Float32Array.from(points.geometry.attributes.position!.array);p.update([e],34,clip,rig(hand));expect(Array.from(points.geometry.attributes.position!.array)).not.toEqual(Array.from(coords));p.update([e],25,clip,rig(hand));expect(Array.from(points.geometry.attributes.position!.array)).toEqual(Array.from(coords));p.update([{...e,anchor:'missing'}],25,clip,rig(hand));expect(p.group.children[0]!.visible).toBe(false);p.update([{...e,anchor:null}],25,clip);expect(p.group.children[0]!.getWorldPosition(new Vector3()).distanceTo(new Vector3(0,0,1))).toBeLessThan(1e-8);p.dispose()})
++ it('lightning core and halo are distinct colors and naturally fade; geometry/material disposed on deletion and type/count edits',()=>{const p=new VfxPreview(),e={...fx('lightning'),color:'#7755ff',secondary:'#e9f7ff'};p.update([e],25,clip);const tubes=descendants(p.group).filter(o=>o instanceof InstancedMesh) as InstancedMesh[];expect(tubes).toHaveLength(2);const core=tubes[0]!.material as Mesh['material'],halo=tubes[1]!.material as Mesh['material'];expect((core as Material&{color:{getHexString():string}}).color.getHexString()).toBe('e9f7ff');expect((halo as Material&{color:{getHexString():string}}).color.getHexString()).toBe('7755ff');const mid=(core as Material).opacity;expect(mid).toBeGreaterThan(.5);p.update([e],40,clip);expect((core as Material).opacity).toBeLessThan(mid);let disposed=0;tubes[0]!.geometry.addEventListener('dispose',()=>disposed++);(core as Material).addEventListener('dispose',()=>disposed++);tubes[0]!.addEventListener('dispose',()=>disposed++);p.update([{...e,count:80}],25,clip);expect(disposed).toBe(3);expect(p.group.children).toHaveLength(1);p.update([],25,clip);expect(p.group.children).toHaveLength(0);p.dispose()})
++})
