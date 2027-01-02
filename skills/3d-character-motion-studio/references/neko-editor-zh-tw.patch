@@ -821,7 +821,7 @@
 +import { h, toast } from './dom'
 +import { inspectFrame, softenFrame, type FrameIssue } from '../core/frame-review'
 +import { parseTrackId, type Clip } from '../core/types'
-+import { collectAnchors,propagateAnchors,type Anchors } from '../core/anchor-smooth'
++import { collectAnchors,propagateAnchors,withRestTracks,type Anchors } from '../core/anchor-smooth'
 +import type { HumanSlot } from '../core/rig'
 +import type { Editor } from './editor'
 +import type { Viewport } from './viewport'
@@ -862,7 +862,7 @@
 +  const prev=button('◀ 上一幀',()=>go(ed.wholeFrame-1))
 +  const next=button('下一幀 ▶',()=>go(ed.wholeFrame+1))
 +  const sourceClips=new Map(ed.clips.map(c=>[c.id,c]));const bases=new Map<string,Clip>();const edited=new Map<string,Anchors>();
-+  function anchor(){ed.setPlaying(false);ed.reachOf={...ed.reachOf,mode:'frame'};const before=ed.clip;const f=ed.wholeFrame;if(!bases.has(before.id))bases.set(before.id,before);if(!edited.has(before.id))edited.set(before.id,new Map());ed.keyPose();return collectAnchors(before,ed.clip,f,edited.get(before.id)!)}
++  function anchor(){ed.setPlaying(false);ed.reachOf={...ed.reachOf,mode:'frame'};const before=ed.clip;const f=ed.wholeFrame;if(!bases.has(before.id))bases.set(before.id,before);if(!edited.has(before.id))edited.set(before.id,new Map());ed.keyPose();const current=ed.clip;const fullBefore=withRestTracks(before,current,ed.rig);bases.set(before.id,withRestTracks(bases.get(before.id)!,current,ed.rig));return collectAnchors(fullBefore,current,f,edited.get(before.id)!)}
 +  const save=button('儲存此幀',()=>{const n=anchor();notice.textContent='已儲存第 '+ed.wholeFrame+' 幀'+(n?'，可自動修順前後動作。':'；請另存專案保留修改。');toast('已儲存當前影格')},'primary')
 +  const auto=button('自動修順',()=>{ed.setPlaying(false);if(pending())anchor();const base=bases.get(ed.clip.id),marks=edited.get(ed.clip.id);if(base&&marks?.size){const result=propagateAnchors(base,ed.clip,marks,(id,f)=>!safe({id,channel:parseTrackId(id).channel as 'p'|'q',deviation:0,midpoint:[],label:id},f,true));if(result.changed){ed.setClip(result.clip,'修順完整動作');notice.textContent='已保留手動關鍵幀並修順前後共 '+result.changed+' 軌'+(result.skipped?'（'+result.skipped+' 軌因固定手腳保留）':'')+'；請播放檢查。';return}if(result.skipped){notice.textContent='固定手腳會受到影響，已保留原軌；請先檢查固定點。';return}}const items=inspectFrame(ed.clip,ed.wholeFrame,ed.rig.height).filter(x=>safe(x));if(!items.length){notice.textContent='沒有可安全自動修順的孤立突變；建議手動檢查或調整支撐腳。';return}ed.setClip(softenFrame(ed.clip,ed.wholeFrame,items),'修順當前影格');notice.textContent='已修順 '+items.length+' 個局部軌道，只改此幀。可按復原返回；請重新驗收。'})
 +  function safe(issue:FrameIssue,f=ed.wholeFrame,allowRoot=false):boolean {
@@ -966,10 +966,14 @@
 +{"roles":[]}
 --- /dev/null
 +++ b/src/core/anchor-smooth.ts
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,39 @@
 +import { Quaternion } from 'three'
 +import { blendValue, sampleTrack, sameValue } from './curve'
-+import { parseTrackId, type Clip, type Track } from './types'
++import { parseTrackId, type Clip, type Track, type Channel }  from './types'
++import { restValue } from './pose'
++import type { Rig } from './rig'
++/** Imported GLB may omit constant rest tracks; treat such channels as explicit original rest curves. */
++export function withRestTracks(base:Clip, changed:Clip, rig:Rig):Clip{const tracks:Record<string,Track>={...base.tracks};for(const id of Object.keys(changed.tracks)){if(tracks[id]?.length)continue;const {node,channel}=parseTrackId(id);const i=rig.byKey.get(node);if(i===undefined||!['q','p'].includes(channel))continue;const v=restValue(rig,i,channel as Channel);tracks[id]=[{f:0,v,e:'linear'},{f:base.length,v,e:'linear'}]}return {...base,tracks}}
 +export type Anchors = Map<string, Map<number, readonly number[]>>
 +/** Preserve manually authored keyframes and the original action's rhythm. Gradually distribute only their corrections across adjoining intervals. */
 +export function collectAnchors(before:Clip, after:Clip, frame:number, anchors:Anchors):number{
@@ -1004,7 +1008,7 @@
 +}
 --- /dev/null
 +++ b/test/anchor-smooth.test.ts
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,15 @@
 +import { describe,it,expect } from 'vitest'
 +import { collectAnchors,propagateAnchors,type Anchors } from '../src/core/anchor-smooth'
 +import { sampleTrack } from '../src/core/curve'
@@ -1019,14 +1023,16 @@
 + it('does not automatically change a pinned chain',()=>{const a:Anchors=new Map(),c=change(10,20);collectAnchors(base,c,10,a);const r=propagateAnchors(base,c,a,(_,f)=>f===5);expect(r.clip).toBe(c);expect(r.skipped).toBe(1)})
 + it('handles rotation with normalized slerp and exact anchor',()=>{const t=[0,Math.SQRT1_2,0,Math.SQRT1_2],c:Clip={...base,tracks:{...base.tracks,'head|q':[{f:0,v:[0,0,0,1],e:'linear'},{f:10,v:t,e:'linear'}]}};const a:Anchors=new Map();collectAnchors(base,c,10,a);const r=propagateAnchors(base,c,a);expect(sampleTrack(r.clip.tracks['head|q']!,10,true)).toEqual(t);expect(Math.hypot(...sampleTrack(r.clip.tracks['head|q']!,5,true))).toBeCloseTo(1)})
 +})
++it('recognizes a manually edited formerly constant head channel',async()=>{const {withRestTracks}=await import('../src/core/anchor-smooth');const {Quaternion,Vector3}=await import('three');const rig={byKey:new Map([['head',0]]),nodes:[{rest:{q:new Quaternion(),p:new Vector3(),s:new Vector3(1,1,1)}}]} as unknown as import('../src/core/rig').Rig;const original={...base,tracks:{'pelvis|p':base.tracks['pelvis|p']!}};const changed={...original,tracks:{...original.tracks,'head|q':[{f:0,v:[0,0,0,1],e:'linear' as const},{f:10,v:[0,Math.SQRT1_2,0,Math.SQRT1_2],e:'linear' as const}]}};const full=withRestTracks(original,changed,rig),a:Anchors=new Map();expect(collectAnchors(full,changed,10,a)).toBe(1);const r=propagateAnchors(full,changed,a);expect(r.changed).toBe(1);expect(r.clip.tracks['head|q']!.length).toBe(11);expect(sampleTrack(r.clip.tracks['head|q']!,10,true)).toEqual([0,Math.SQRT1_2,0,Math.SQRT1_2])})
 --- /dev/null
 +++ b/src/app/game-sync.ts
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,28 @@
 +import { Quaternion } from 'three'
 +import { sampleTrack, sameValue } from '../core/curve'
 +import type { Clip } from '../core/types'
 +import { parseTrackId } from '../core/types'
 +import type { Editor } from './editor'
++import { withRestTracks } from '../core/anchor-smooth'
 +import { zhText } from './zh-TW'
 +interface Target { modelSha256:string; modelFileName:string; gameUrl:string }
 +async function verifiedTarget(ed:Editor):Promise<Target>{
@@ -1037,7 +1043,7 @@
 + const clip=ed.clip,id=clip.name.match(/\[([A-Za-z]+)\]$/)?.[1]
 + if(!base||!id||ed.rig.nodes.length!==42||!ed.rig.nodes.every(n=>BONE.test(n.label)))throw Error('目前角色並非已驗證的舊版張三豐；不可直接改寫遊戲。')
 + if(clip.length!==base.length||clip.fps!==base.fps||clip.pins.length||clip.length>240)throw Error('本版直接套用需保留原幀數與 FPS，且不能含未烘焙的固定點。請先另存專案。')
-+ const target=await verifiedTarget(ed)
++ base=withRestTracks(base,clip,ed.rig);const target=await verifiedTarget(ed)
 + const tracks:Record<string,number[][]>={};for(const [key,t] of Object.entries(clip.tracks)){
 +  const o=base.tracks[key];const {node,channel}=parseTrackId(key);const n=ed.rig.nodes[ed.rig.byKey.get(node)??-1];if(!o||!n||!BONE.test(n.label)||(channel!=='q'&&channel!=='p'))continue
 +  const q=channel==='q';let changed=false;const frames=Array.from({length:clip.length+1},(_,f)=>{const a=sampleTrack(o,f,q),b=sampleTrack(t,f,q);if(!sameValue(a,b,q))changed=true;return(q?new Quaternion().fromArray(a).invert().multiply(new Quaternion().fromArray(b)).normalize().toArray():b.map((v,k)=>v-a[k]!)).map(v=>Math.round(v*1e5)/1e5)})
