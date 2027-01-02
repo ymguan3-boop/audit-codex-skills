@@ -81,7 +81,7 @@
 +{"roles":[]}
 --- /dev/null
 +++ b/src/app/compact-editor.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,103 @@
 +import { simpleKeyFrames,PLAYBACK_RATES,boundedSimpleKeys } from '../core/simple-keys'
 +import { sendToGame } from './game-sync'
 +import { h, toast } from './dom'
@@ -100,19 +100,20 @@
 +  if(selector){selector.parentElement?.classList.add('animation-group');selector.setAttribute('aria-label','選擇招式')}
 +  const review=top.querySelector(':scope > button:last-child');if(review?.textContent==='動作驗收')review.classList.add('review-entry')
 +  const panel=(mode:string)=>{
++    if(mode!=='scene'&&document.body.classList.contains('vfx-docked')){notice.textContent='請先收折3D特效設定。';return}
 +    document.body.dataset.mobilePanel=mode
 +    document.body.classList.toggle('compact-tools',mode!=='scene')
 +    window.dispatchEvent(new Event('resize'))
 +  }
 +  const closeTools=button('返回角色',()=>panel('scene'))
 +  const selectView=h('select',{'aria-label':'視角',onchange:()=>{const v=selectView.value as 'front'|'left'|'back'|'top'|'keep';view.look(v)}},...([['keep','完整角色'],['front','正面'],['left','側面'],['back','背面'],['top','俯視']] as const).map(([v,t])=>h('option',{value:v},t)))
-+  const toggleAdvanced=(on:boolean)=>{document.body.classList.toggle('advanced-ui',on);refresh();if(!on){ed.autoKey=false;ed.reachOf={...ed.reachOf,mode:'frame'};panel('scene')};top.scrollTop=0;window.dispatchEvent(new Event('resize'));requestAnimationFrame(()=>view.look('keep'))}
++  const toggleAdvanced=(on:boolean)=>{document.body.classList.toggle('advanced-ui',on);refresh();more.open=on;if(!on){ed.autoKey=false;ed.reachOf={...ed.reachOf,mode:'frame'};panel('scene')};top.scrollTop=0;window.dispatchEvent(new Event('resize'));requestAnimationFrame(()=>view.look('keep'))}
 +  const returnSimple=button('← 返回簡易模式',()=>toggleAdvanced(false),'return-simple primary');top.prepend(returnSimple)
-+  const advanced=button('其他工具',()=>toggleAdvanced(true))
++  const advanced=button('精細模式',()=>toggleAdvanced(true))
 +  const joint=h('select',{'aria-label':'全身關節',onchange:()=>{const index=Number(joint.value);if(index<0)return;ed.setPlaying(false);ed.setView({bones:true});ed.select(index);ed.setTool('rotate');notice.textContent='已選取 '+joint.selectedOptions[0]?.textContent+'，拖曳旋轉環，或開啟調姿輸入角度。'}})
 +  function joints(){const slots: [HumanSlot,string][]=[['center:head','頭部'],['center:neck','頸部'],['center:spine1','胸腰／脊椎'],['center:hips','腰／骨盆'],['left:upperArm','左肩'],['right:upperArm','右肩'],['left:lowerArm','左肘'],['right:lowerArm','右肘'],['left:hand','左手'],['right:hand','右手'],['left:upperLeg','左髖／大腿'],['right:upperLeg','右髖／大腿'],['left:lowerLeg','左膝'],['right:lowerLeg','右膝'],['left:foot','左踝'],['right:foot','右踝']];joint.replaceChildren(h('option',{value:'-1'},'全身關節…'),...slots.flatMap(([slot,label])=>{const i=ed.rig.human.get(slot);return i===undefined?[]:[h('option',{value:String(i)},label)]}));joint.value=String(ed.selected)}
-+  joints();joint.classList.add('joint-select');top.append(joint)
-+  controls.append(selectView,button('全身',()=>{panel('scene');view.look('keep')}),button('骨架',()=>ed.setView({bones:!ed.view.bones})),button('手腳',()=>panel(document.body.dataset.mobilePanel==='left'?'scene':'left')),button('調姿',()=>panel(document.body.dataset.mobilePanel==='right'?'scene':'right')),advanced,closeTools)
++  joints();joint.classList.add('joint-select')
++  controls.append(button('更多工具',()=>{more.open=!more.open;if(more.open)more.scrollIntoView({block:'end'})})) 
 +  top.append(controls)
 +  document.body.dataset.mobilePanel='scene';document.body.classList.add('compact-ui')
 +  ed.autoKey=false;ed.reachOf={...ed.reachOf,mode:'frame'};ed.emit('view')
@@ -134,7 +135,7 @@
 +  const speed=h('select',{'aria-label':'動作與特效播放速度'},...PLAYBACK_RATES.map(x=>h('option',{value:String(x)},x+'×')));speed.value=String(ed.playbackRate);speed.addEventListener('change',()=>ed.setPlaybackRate(Number(speed.value)))
 +  const save=button('儲存此幀',()=>{ed.setPlaying(false);const protectedFrames=simple()?new Set(keys()):undefined;const n=ed.savePendingFrame();if(simple()&&n){smooth(protectedFrames);return}notice.textContent='已儲存第 '+ed.wholeFrame+' 幀'+(n?'（'+n+' 個手動軌，可自動修順前後動作）。':ed.manualAnchorCount?'；已有 '+ed.manualAnchorCount+' 個手動關鍵點可修順。':'；目前沒有需修順的手動姿勢。');toast('已儲存當前影格')},'primary')
 +  function smooth(preserveFrames?:ReadonlySet<number>){ed.setPlaying(false);const f=ed.wholeFrame,result=ed.smoothManualFrames((id,frame)=>!safe({id,channel:parseTrackId(id).channel as 'p'|'q',deviation:0,midpoint:[],label:id},frame,true),preserveFrames);if(result.changed){const before=result.frames.filter(x=>x<f).length,after=result.frames.filter(x=>x>f).length;notice.textContent='已保留手動姿勢，修順 '+result.changed+' 軌、前 '+before+' 幀／後 '+after+' 幀'+(result.skipped?'（'+result.skipped+' 軌因固定點或其他編輯保留）':'')+(result.supportFrames?'；'+result.supportFrames+' 幀保留原支撐腳接觸'+(result.supportMissed?'，'+result.supportMissed+' 次支撐點未完全到達，需人工檢查':''):'')+(result.rapid.length?'；⚠ 部分改姿在原時長內速度偏高（'+result.rapid.slice(0,3).join('、')+'），建議分段調姿或延長動作，原關鍵幀與時間未被擅改':'')+'。請播放檢查。';return}notice.textContent=result.skipped?'固定點或其他編輯會受影響，已保留原軌。請檢查固定手腳。':result.anchors?'手動關鍵點的前後動作已修順，沒有更多需改變的密集影格。'+(result.rapid.length?' 原時長內仍有速度偏高的改姿，請檢查或延長時間。':''):'尚未偵測到手動姿勢變更；直接調整當前幀後即可按「自動修順」，不會削掉原動作。'}
-+  const auto=button('自動修順',()=>smooth(simple()?new Set(keys()):undefined))
++  const auto=button('整段修順',()=>smooth(simple()?new Set(keys()):undefined))
 +  function safe(issue:FrameIssue,f=ed.wholeFrame,allowRoot=false):boolean {
 +    const n=ed.rig.byKey.get(parseTrackId(issue.id).node);if(n===undefined)return false
 +    // Preserve root translation and all ancestor joints that support an active pin.
@@ -154,22 +155,24 @@
 +  // hand/foot is selected. Large mobile buttons operate local rotation axes.
 +  const limbTitle=h('span',{'aria-live':'polite'},'手腳操作');limbTitle.style.fontSize='12px'
 +  const moveTip=button('IK 移動',()=>{ed.setTool('move');notice.textContent='IK 移動：拖曳手腳節點或移動箭頭；上游關節跟隨。'})
-+  const turnTip=button('旋轉手腳',()=>{const limb=ed.tipLimb(ed.selected);if(limb&&ed.groundLocked(limb))ed.unlockGround(limb);ed.setTool('rotate');notice.textContent='局部旋轉：可拖曳三色旋轉環，或使用下方 X／Y／Z 角度按鈕。'})
++  const turnTip=button('旋轉手腳',()=>{const limb=ed.tipLimb(ed.selected);if(limb&&ed.groundLocked(limb))ed.unlockGround(limb);ed.setTool('rotate');rotateDetail.open=true;notice.textContent='局部旋轉：可拖曳三色旋轉環，或使用下方 X／Y／Z 角度按鈕。'})
 +  const stepSize=h('select',{'aria-label':'手腳旋轉每次角度'},h('option',{value:'5'},'5°'),h('option',{value:'15'},'15°'),h('option',{value:'30'},'30°'))
 +  const axes=h('div',{class:'frame-row','aria-label':'手掌腳掌三軸旋轉'},...(['x','y','z'] as const).flatMap(axis=>[-1,1].map(sign=>{const b=button(axis.toUpperCase()+(sign<0?'−':'+'),()=>{const step=Number(stepSize.value)*sign;if(ed.rotateTipLocal(ed.selected,axis,step))notice.textContent='已旋轉 '+axis.toUpperCase()+' '+step+'°；不平移關節。'+(ed.tipLimb(ed.selected)&&ed.pinOf(ed.tipLimb(ed.selected)!.id)?.lockRot?'此手腳固定方向，已更新該固定點方向。':'請儲存此幀或直接自動修順。')});b.setAttribute('aria-label','局部 '+axis.toUpperCase()+(sign<0?' 負向':' 正向')+'旋轉');return b})))
 +  const floorLock=button('貼地拖動',()=>{const l=ed.tipLimb(ed.selected);if(l?.kind!=='leg')return;if(ed.groundLocked(l)){ed.unlockGround(l);notice.textContent='已解除本幀貼地模式，保留剛剛的姿勢。'}else if(ed.lockGround(l))notice.textContent='已貼地；拖曳腳踝即可水平連動雙腿及骨盆。';else notice.textContent='此姿勢貼地不可達（可能已有固定點），請先調整髖膝。'})
-+  const limbPanel=h('div',{id:'limb-rotation-controls',hidden:true},h('div',{class:'frame-row'},limbTitle,moveTip,turnTip,stepSize,floorLock),axes)
-+  function refreshLimb(){const l=ed.tipLimb(ed.selected);limbPanel.hidden=!l||l.kind==='custom'||ed.playing;if(limbPanel.hidden||!l)return;limbTitle.textContent=(l.side==='left'?'左':l.side==='right'?'右':'')+(l.kind==='arm'?'手掌':'腳掌');floorLock.hidden=l.kind!=='leg';floorLock.disabled=!!ed.pinOf(l.id);floorLock.textContent=ed.groundLocked(l)?'解除貼地':'貼地拖動';floorLock.setAttribute('aria-pressed',String(ed.groundLocked(l)));floorLock.classList.toggle('primary',ed.groundLocked(l));moveTip.classList.toggle('primary',ed.tool==='move');turnTip.classList.toggle('primary',ed.tool==='rotate');moveTip.disabled=!ed.movable(l.end);turnTip.setAttribute('aria-pressed',String(ed.tool==='rotate'));moveTip.setAttribute('aria-pressed',String(ed.tool==='move'));const pin=ed.pinOf(l.id);limbTitle.title=pin?.lockRot?'目前固定方向：旋轉會更新固定點方向，位置保留。':'局部旋轉；IK移動可另外切換。'}
++  const rotateDetail=h('details',{class:'v10-rotation'},h('summary',{},'旋轉細調'),h('div',{class:'frame-row'},moveTip,stepSize),axes)
++  const limbPanel=h('div',{id:'limb-rotation-controls',hidden:true},h('div',{class:'frame-row'},limbTitle,floorLock,turnTip),rotateDetail)
++  let lastLimb='';function refreshLimb(){const l=ed.tipLimb(ed.selected);if((l?.id??'')!==lastLimb){lastLimb=l?.id??'';rotateDetail.open=false}limbPanel.hidden=!l||l.kind==='custom'||ed.playing;if(limbPanel.hidden||!l)return;limbTitle.textContent=(l.side==='left'?'左':l.side==='right'?'右':'')+(l.kind==='arm'?'手掌':'腳掌');floorLock.hidden=l.kind!=='leg';floorLock.disabled=!!ed.pinOf(l.id);floorLock.textContent=ed.groundLocked(l)?'解除貼地':'貼地拖動';floorLock.setAttribute('aria-pressed',String(ed.groundLocked(l)));floorLock.classList.toggle('primary',ed.groundLocked(l));moveTip.classList.toggle('primary',ed.tool==='move');turnTip.classList.toggle('primary',ed.tool==='rotate');moveTip.disabled=!ed.movable(l.end);turnTip.setAttribute('aria-pressed',String(ed.tool==='rotate'));moveTip.setAttribute('aria-pressed',String(ed.tool==='move'));const pin=ed.pinOf(l.id);limbTitle.title=pin?.lockRot?'目前固定方向：旋轉會更新固定點方向，位置保留。':'局部旋轉；IK移動可另外切換。'}
++  const keyRow=h('div',{class:'frame-row v10-keys','aria-label':'五個關鍵姿勢'})
++  const more=h('details',{id:'v10-more'},h('summary',{},'更多工具／精細調整'),h('div',{class:'frame-row'},selectView,button('全身',()=>{panel('scene');view.look('keep')}),button('骨架',()=>ed.setView({bones:!ed.view.bones})),joint),h('div',{class:'frame-row'},button('手腳',()=>panel(document.body.dataset.mobilePanel==='left'?'scene':'left')),button('調姿',()=>panel(document.body.dataset.mobilePanel==='right'?'scene':'right')),closeTools,advanced),h('div',{class:'frame-row'},check,saveAll,sync),...(review?[review]:[]))
 +  const fbar=h('div',{id:'frame-bar'},
-+    h('div',{class:'frame-row'},prev,play,next,count,frame),h('div',{class:'frame-row'},h('span',{},'播放速度'),speed),
-+    slider,limbPanel,
-+    h('div',{class:'frame-row'},save,check,auto,undo,saveAll),
-+    h('div',{class:'frame-row'},sync),notice)
++    h('div',{class:'frame-row v10-play'},play,speed,count),
++    keyRow,h('div',{class:'v10-dense'},h('div',{class:'frame-row'},prev,next,frame),slider),limbPanel,
++    h('div',{class:'frame-row'},save,auto,undo),notice,more)
 +  footer.prepend(fbar)
-+  let last=-1,lastClip=''
++  let last=-1,lastClip='',keySignature=''
 +  function refresh(){
 +    refreshLimb()
-+    const index=simple()?keys():undefined;frame.max=String(ed.clip.length);slider.max=String(index?index.length-1:ed.clip.length);slider.setAttribute('aria-label',index?'關鍵影格時間軸':'逐幀時間軸');prev.textContent=index?'◀ 上一關鍵':'◀ 上一幀';next.textContent=index?'下一關鍵 ▶':'下一幀 ▶';speed.value=String(ed.playbackRate)
++    const index=simple()?keys():undefined,signature=index?.join(',')??'';if(signature!==keySignature){keySignature=signature;keyRow.replaceChildren(...(index??[]).map((f,i)=>{const b=button(String(i+1),()=>go(f));b.setAttribute('aria-label','關鍵 '+(i+1)+'：第 '+f+' 幀');b.dataset.frame=String(f);return b}))}for(const b of keyRow.querySelectorAll<HTMLButtonElement>('button')){const active=Number(b.dataset.frame)===ed.wholeFrame;b.classList.toggle('primary',active);b.setAttribute('aria-pressed',String(active))}frame.max=String(ed.clip.length);slider.max=String(index?index.length-1:ed.clip.length);slider.setAttribute('aria-label',index?'關鍵影格時間軸':'逐幀時間軸');prev.textContent=index?'◀ 上一關鍵':'◀ 上一幀';next.textContent=index?'下一關鍵 ▶':'下一幀 ▶';speed.value=String(ed.playbackRate)
 +    if(document.activeElement!==frame)frame.value=String(ed.wholeFrame)
 +    slider.value=String(index?Math.max(0,index.indexOf(nearest(ed.wholeFrame))):ed.wholeFrame)
 +    count.textContent=index?'關鍵 '+(index.indexOf(ed.wholeFrame)+1||'·')+'/'+index.length+'｜'+ed.wholeFrame+'f':ed.wholeFrame+'/'+ed.clip.length+' 幀'
@@ -251,7 +254,7 @@
    readonly failed: readonly { readonly file: string; readonly why: string }[]
  }
  interface Step { readonly doc: Doc; readonly label: string }
-+interface ManualSession {readonly base:Clip;readonly anchors:Anchors;readonly latest:Clip;readonly support?:ReadonlySet<string>}
++interface ManualSession {readonly base:Clip;readonly anchors:Anchors;readonly latest:Clip;readonly support?:ReadonlySet<string>;readonly shared?:Anchors}
 +type ManualSessions=ReadonlyMap<string,ManualSession>
  
  const HISTORY = 200
@@ -291,7 +294,7 @@
      this.doc = doc
      this.dirty = true
      this.emit('doc')
-@@ -156,8 +169,49 @@
+@@ -156,8 +169,51 @@
    }
  
    setClip(clip: Clip, label: string): void {
@@ -315,7 +318,9 @@
 +    if(prior&&prior.base.length===before.length&&prior.base.fps===before.fps){const tracks={...base.tracks};for(const [id,marks]of prior.anchors){if(before.tracks[id]===prior.latest.tracks[id])anchors.set(id,new Map(marks));else if(before.tracks[id])tracks[id]=before.tracks[id]!;else delete tracks[id]}base={...base,tracks}}
 +    else base=before
 +    base=withRestTracks(base,clip,this.rig);const changed=collectAnchors(withRestTracks(before,clip,this.rig),clip,frame,anchors,ids)
-+    if(anchors.size)sessions.set(before.id,{base,anchors,latest:clip,support:prior?.support});else sessions.delete(before.id)
++    const shared:Anchors=new Map();if(prior?.shared&&prior.base.length===before.length&&prior.base.fps===before.fps)for(const [id,m]of prior.shared)shared.set(id,new Map(m))
++    if(changed){for(const [i,n] of this.rig.nodes.entries()){if(i>=128)break;for(const channel of ['p','q'] as const){const id=trackId(n.key,channel),value=readChannel(this.rig,i,channel);let marks=shared.get(id);if(!marks){marks=new Map();shared.set(id,marks)}marks.set(frame,[...value])}}}
++    if(anchors.size)sessions.set(before.id,{base,anchors,latest:clip,support:prior?.support,shared});else sessions.delete(before.id)
 +    this.commitClip(clip,label,sessions);return changed
 +  }
 +  /** Recover an isolated edit saved in V4, but only against the exact matching original dense animation. */
@@ -330,8 +335,8 @@
 +  smoothManualFrames(blocked:(id:string,f:number)=>boolean,preserveFrames?:ReadonlySet<number>):{changed:number;skipped:number;frames:number[];anchors:number;supportFrames:number;supportMissed:number;supportError:number;metrics:SmoothMetric[];rapid:string[]} {
 +    this.setPlaying(false);this.savePendingFrame();if(!this.anchorDocs.get(this.doc)?.get(this.clip.id))this.recoverLegacyAnchor();const s=this.anchorDocs.get(this.doc)?.get(this.clip.id);if(!s)return{changed:0,skipped:0,frames:[],anchors:0,supportFrames:0,supportMissed:0,supportError:0,metrics:[],rapid:[]}
 +    const eligible:Anchors=new Map();let stale=0;for(const [id,marks]of s.anchors)if(this.clip.tracks[id]===s.latest.tracks[id])eligible.set(id,marks);else stale++
-+    const protectedAnchors:Anchors=new Map();for(const [id,marks]of eligible){const copy=new Map(marks),track=s.base.tracks[id];if(track)for(const f of preserveFrames??[])if(!copy.has(f))copy.set(f,sampleTrack(track,f,id.endsWith('|q')));protectedAnchors.set(id,copy)}
-+    const r=propagateAnchors(s.base,this.clip,protectedAnchors,blocked);let supportFrames=0,supportMissed=0,supportError=0
++    const protectedAnchors:Anchors=new Map();for(const [id,marks]of eligible){const copy=new Map(marks),track=s.base.tracks[id];for(const [f,value]of s.shared?.get(id)??[])if(!copy.has(f))copy.set(f,value);if(track)for(const f of preserveFrames??[])if(!copy.has(f))copy.set(f,sampleTrack(track,f,id.endsWith('|q')));protectedAnchors.set(id,copy)}
++    const r=propagateAnchors(s.base,this.clip,protectedAnchors,blocked,true);let supportFrames=0,supportMissed=0,supportError=0
 +    if(r.changed){
 +      // Discard only previously generated support curves, never explicit/manual leg changes.
 +      const tracks={...r.clip.tracks};for(const id of s.support??[])if(!s.anchors.has(id)&&this.clip.tracks[id]===s.latest.tracks[id]){if(s.base.tracks[id])tracks[id]=s.base.tracks[id]!;else delete tracks[id]}
@@ -343,7 +348,7 @@
    }
  
    // ---------- showing ----------
-@@ -192,15 +246,17 @@
+@@ -192,15 +248,17 @@
    }
    setPlaying(on: boolean): void {
      if (on === this.playing) return
@@ -362,7 +367,7 @@
      if (f >= this.clip.length) {
        if (this.clip.loop) f %= this.clip.length
        else {
-@@ -217,9 +273,9 @@
+@@ -217,9 +275,9 @@
      if (next !== undefined) this.setFrame(next)
    }
  
@@ -374,7 +379,7 @@
      this.emit('select')
    }
    limbOf(i: number): Limb | undefined { return this.limbs.find((l) => l.end === i || l.middle === i || l.upper === i) }
-@@ -228,7 +284,7 @@
+@@ -228,7 +286,7 @@
    movable(i: number): boolean {
      if (i < 0) return false
      const limb = this.tipLimb(i)
@@ -383,7 +388,7 @@
      return this.rig.nodes[i]!.parent < 0 || this.rig.human.get('center:hips') === i || !(this.rig.nodes[i]!.object as { isBone?: boolean }).isBone
    }
    setTool(t: Tool): void { this.tool = t; this.emit('select') }
-@@ -251,7 +307,7 @@
+@@ -251,7 +309,7 @@
        const id = trackId(this.rig.nodes[i]!.key, c)
        clip = spread ? M.spreadKey(this.rig, clip, id, f, value, restValue(this.rig, i, c), spread) : C.writeKey(clip, id, f, value, restValue(this.rig, i, c))
      }
@@ -392,7 +397,7 @@
    }
    private spread(f: number): M.Spread | undefined {
      const { mode, fade } = this.reachOf
-@@ -274,9 +330,26 @@
+@@ -274,9 +332,26 @@
      this.write([[i, 'q']], 'Rotate')
    }
    commitMove(i: number): void { this.write([[i, 'p']], 'Move') }
@@ -420,7 +425,7 @@
      const pin = this.pinOf(limb.id)
      if (pin) {
        this.setClip(C.updatePin(this.clip, pin.id, { pos: at.toArray() }), 'Move pin')
-@@ -342,9 +415,9 @@
+@@ -342,9 +417,9 @@
      const f = this.wholeFrame
      let clip = this.clip
      for (const [i, c] of this.withMoves(onlySelected ? [this.selected] : this.bodyBones())) clip = C.writeKey(clip, trackId(this.rig.nodes[i]!.key, c), f, readChannel(this.rig, i, c), restValue(this.rig, i, c))
@@ -433,7 +438,7 @@
    }
    copyPose(): void {
      this.refresh()
-@@ -400,6 +473,8 @@
+@@ -400,6 +475,8 @@
    }
  
    // ---------- poses from pictures ----------
@@ -442,7 +447,7 @@
  
    /** Pulls a point of the trunk or head to a place: the hips move, the spine bends, the head looks. */
    pullPoint(name: PointName, to: Vector3): void {
-@@ -855,7 +930,7 @@
+@@ -855,7 +932,7 @@
    async openModel(name: string, data: ArrayBuffer, renderer: WebGLRenderer): Promise<void> {
      this.openLoaded(await loadModel({ name, data }, renderer))
    }
@@ -451,21 +456,21 @@
    useMannequin(): void { this.useModel(mannequinModel()) }
    /** The ninja that comes with the app, with her sword and a few animations to start from. */
    async useNinja(renderer: WebGLRenderer): Promise<void> {
-@@ -880,6 +955,7 @@
+@@ -880,6 +957,7 @@
        customTips: state?.customTips ?? [],
        props: state?.props.filter((p) => model.rig.byKey.has(p.bone)) ?? [],
      }
-+    const sessions=new Map<string,ManualSession>();for(const stored of state?.anchorSmoothing??[]){const c=this.doc.clips.find(x=>x.id===stored.clip);if(!c||c.length!==stored.length||c.fps!==stored.fps)continue;const tracks={...c.tracks},anchors:Anchors=new Map();for(const [id,t]of Object.entries(stored.originals))if(t)tracks[id]=t;else delete tracks[id];for(const [id,t]of Object.entries(stored.marks)){const current=c.tracks[id],q=id.endsWith('|q');if(!current?.length)continue;const valid=t.filter(k=>sameValue(sampleTrack(current,k.f,q),k.v,q));if(valid.length)anchors.set(id,new Map(valid.map(k=>[k.f,k.v])))}if(anchors.size)sessions.set(c.id,{base:{...c,tracks},anchors,latest:c,support:new Set(stored.support)})}this.anchorDocs.set(this.doc,sessions)
++    const sessions=new Map<string,ManualSession>();for(const stored of state?.anchorSmoothing??[]){const c=this.doc.clips.find(x=>x.id===stored.clip);if(!c||c.length!==stored.length||c.fps!==stored.fps)continue;const tracks={...c.tracks},anchors:Anchors=new Map();for(const [id,t]of Object.entries(stored.originals))if(t)tracks[id]=t;else delete tracks[id];for(const [id,t]of Object.entries(stored.marks)){const current=c.tracks[id],q=id.endsWith('|q');if(!current?.length)continue;const valid=t.filter(k=>sameValue(sampleTrack(current,k.f,q),k.v,q));if(valid.length)anchors.set(id,new Map(valid.map(k=>[k.f,k.v])))}if(anchors.size)sessions.set(c.id,{base:{...c,tracks},anchors,latest:c,support:new Set(stored.support),shared:new Map(Object.entries(stored.shared??{}).map(([id,t])=>[id,new Map(t.map(k=>[k.f,k.v]))]))})}this.anchorDocs.set(this.doc,sessions)
      this.past = []
      this.future = []
      this.pending.clear()
-@@ -890,7 +966,10 @@
+@@ -890,7 +968,10 @@
      this.dirty = false
      this.emit('model')
    }
 -  snapshot(): ProjectState { return { clips: this.doc.clips, active: this.doc.active, ik: [...this.doc.ik], customTips: this.doc.customTips, props: this.doc.props } }
 +  snapshot(): ProjectState {
-+    const anchorSmoothing:StoredAnchorSession[]=[];for(const c of this.doc.clips){const s=this.anchorDocs.get(this.doc)?.get(c.id);if(!s||s.base.length!==c.length||s.base.fps!==c.fps)continue;const originals:Record<string,import('../core/types').Track|null>={},marks:Record<string,import('../core/types').Track>={},support:string[]=[];for(const [id,v]of s.anchors){if(c.tracks[id]!==s.latest.tracks[id])continue;originals[id]=s.base.tracks[id]??null;marks[id]=[...v].map(([f,value])=>({f,v:[...value],e:'linear' as const}))}if(!Object.keys(marks).length)continue;for(const id of s.support??[])if(c.tracks[id]===s.latest.tracks[id]){support.push(id);originals[id]=s.base.tracks[id]??null}anchorSmoothing.push({clip:c.id,fps:c.fps,length:c.length,originals,marks,support})}
++    const anchorSmoothing:StoredAnchorSession[]=[];for(const c of this.doc.clips){const s=this.anchorDocs.get(this.doc)?.get(c.id);if(!s||s.base.length!==c.length||s.base.fps!==c.fps)continue;const originals:Record<string,import('../core/types').Track|null>={},marks:Record<string,import('../core/types').Track>={},support:string[]=[];for(const [id,v]of s.anchors){if(c.tracks[id]!==s.latest.tracks[id])continue;originals[id]=s.base.tracks[id]??null;marks[id]=[...v].map(([f,value])=>({f,v:[...value],e:'linear' as const}))}if(!Object.keys(marks).length)continue;for(const id of s.support??[])if(c.tracks[id]===s.latest.tracks[id]){support.push(id);originals[id]=s.base.tracks[id]??null}const shared:Record<string,import('../core/types').Track>={};for(const [id,m]of s.shared??[])shared[id]=[...m].map(([f,v])=>({f,v:[...v],e:'linear' as const}));anchorSmoothing.push({clip:c.id,fps:c.fps,length:c.length,originals,marks,support,...(Object.keys(shared).length?{shared}:{})})}
 +    return {clips:this.doc.clips,active:this.doc.active,ik:[...this.doc.ik],customTips:this.doc.customTips,props:this.doc.props,...(anchorSmoothing.length?{anchorSmoothing}:{})}
 +  }
    get files(): PropFiles { return this.propFiles }
@@ -723,7 +728,8 @@
      ctx.fillStyle = c.line
 --- /dev/null
 +++ b/src/app/vfx-studio.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,105 @@
++import {CATEGORY_LABELS,RANGE_LABELS,categoryEffects,categoryExamples,type VfxCategory} from '../core/vfx-category'
 +import {boneForPart,partForBone,partEffect,suggestPartRange,estimateContact,rangeDemo,PART_LABELS,type VfxPart,type VfxRange} from '../core/vfx-part'
 +import { PLAYBACK_RATES } from '../core/simple-keys'
 +import { VfxPreview } from '../core/vfx-preview'
@@ -740,7 +746,7 @@
 +const bar=(...children:HTMLElement[])=>{const el=element('div');el.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:6px 0';el.append(...children);return el}
 +const failure=(err:unknown)=>err instanceof Error?err.message:String(err)
 +export class VfxStudio {
-+ readonly root=element('div');readonly preview=new VfxPreview();readonly panel=element('section');private readonly body=element('div');private readonly state=element('p');private readonly status=element('p');private readonly launch:HTMLButtonElement;private doc:VfxDocument=emptyVfx();private storage?:VfxStorage;private picked='';private partChoice?:VfxPart;private range:VfxRange='near';private visible=false;private clipId='';private kind:VfxKind='burst';private currentRig?:Rig;private lastFrame=0;private partIndex=-2;private description='';private moveType='依招式名稱';private examplesOpen=true;private allExamplesOpen=false;private cameraRequest?:'demo'|'actor';private readonly fitLaunch=button('示範全景',()=>this.requestCamera('demo'));private readonly muteLaunch=button('取消本招特效',()=>this.toggleMute())
++ readonly root=element('div');readonly preview=new VfxPreview();readonly panel=element('section');private readonly body=element('div');private readonly state=element('p');private readonly status=element('p');private readonly launch:HTMLButtonElement;private doc:VfxDocument=emptyVfx();private storage?:VfxStorage;private picked='';private partChoice?:VfxPart;private range:VfxRange='near';private category:VfxCategory='martial';private detailOpen=false;private rangeChosen=false;private visible=false;private clipId='';private kind:VfxKind='burst';private currentRig?:Rig;private lastFrame=0;private partIndex=-2;private description='';private moveType='依招式名稱';private examplesOpen=true;private allExamplesOpen=false;private cameraRequest?:'demo'|'actor';private readonly fitLaunch=button('示範全景',()=>this.requestCamera('demo'));private readonly muteLaunch=button('取消本招特效',()=>this.toggleMute())
 + constructor(private readonly ed:Editor,private readonly redraw:()=>void=()=>{}){
 +  this.root.className='vfx-studio';this.root.style.display='inline-flex';this.launch=button('3D 特效',()=>this.open(!this.visible));this.launch.setAttribute('aria-expanded','false');this.launch.title='新增、調整及逐幀預覽招式的3D特效';this.fitLaunch.hidden=true;this.fitLaunch.setAttribute('aria-label','示範全景');this.root.append(this.launch,this.fitLaunch,this.muteLaunch,this.panel);this.muteLaunch.hidden=true;this.panel.setAttribute('role','region');this.panel.setAttribute('aria-label','3D特效工作室');this.panel.className='vfx-studio-panel';this.panel.hidden=true;document.querySelector('main')!.append(this.panel);this.panel.append(bar(element('strong','3D 特效工作室'),button('收折設定／關閉',()=>this.open(false))),this.state,this.body,this.status);this.state.style.cssText='font-size:12px;line-height:1.5;margin:4px 0';this.status.style.cssText='font-size:12px;line-height:1.4;overflow-wrap:anywhere;margin:6px 0';this.status.setAttribute('role','status');
 +  try{this.storage=window.localStorage;this.doc=readVfx(this.storage);this.message('特效獨立保存於本機瀏覽器，可匯出設定。')}catch(e){this.message('無法載入本機特效設定：'+failure(e),true)}
@@ -760,17 +766,21 @@
 + // Only a tap in the explicit VFX workspace selects presets; ordinary skeleton
 + // editing and drags continue to operate without opening or creating effects.
 + selectPartFromBone(index:number):void{if(!this.visible)return;const part=partForBone(this.ed.rig,index);if(part)this.choosePart(part)}
-+ private choosePart(part:VfxPart):void{const i=boneForPart(this.ed.rig,part);if(part!=='ground'&&i===undefined){this.message('此角色沒有可辨識的 '+PART_LABELS[part]+' 骨架。',true);return}this.partChoice=part;this.range=suggestPartRange(this.ed.clip.name,part);this.ed.setPlaying(false);this.partIndex=i??-1;this.ed.select(i??-1,true);this.examplesOpen=false;this.refresh();this.redraw()}
++ private choosePart(part:VfxPart):void{const i=boneForPart(this.ed.rig,part);if(part!=='ground'&&i===undefined){this.message('此角色沒有可辨識的 '+PART_LABELS[part]+' 骨架。',true);return}this.partChoice=part;if(!this.rangeChosen)this.range=suggestPartRange(this.ed.clip.name,part);this.ed.setPlaying(false);this.partIndex=i??-1;this.ed.select(i??-1,true);this.examplesOpen=false;this.refresh();this.redraw()}
 + private quickPreset(id:VfxPresetId):void{if(!this.partChoice)return;const result=partEffect(this.partChoice,id,this.range,this.ed.clip,this.ed.rig,this.ed.wholeFrame);this.ed.refresh();if(!result){this.message('缺少此部位骨架，無法套用。',true);return}const e=result.effect;this.picked=e.id;this.replace([...this.list(),e]);if(mutedVfx(this.doc,this.clipKey())){this.doc=muteVfx(this.doc,this.clipKey(),false);this.save();this.refresh()}this.requestCamera('actor');const c=result.contact;if(c)this.message('已按原動畫第 '+c.frame+' 幀末端位置估算距離 '+c.distance.toFixed(2)+' ×身高、接觸高度 '+c.height.toFixed(2)+' ×身高。可微調，非真實碰撞。'+(this.partChoice.endsWith('Foot')&&!c.lifted?' 此選取腳在有效幀沒有明顯抬起；請檢查或改選另一腳。':''));else this.message('已套用選取部位／距離的預覽。')}
-+ private quickControls():void{this.body.append(element('strong','點選部位／距離'),bar(...(Object.keys(PART_LABELS) as VfxPart[]).map(part=>{const b=button(PART_LABELS[part],()=>this.choosePart(part));b.setAttribute('aria-pressed',String(part===this.partChoice));if(part!=='ground'&&boneForPart(this.ed.rig,part)===undefined)b.disabled=true;return b})))
-+ if(!this.partChoice){this.body.append(element('p','請點擊上方部位，或在角色身上輕點骨架端點。選擇特效後才會套用。'));return}
-+ const selected=this.partChoice,choice=select([['near','近距離'],['mid','中距離'],['far','遠距離']],this.range);choice.setAttribute('aria-label','攻擊距離類型');choice.addEventListener('change',()=>{this.range=choice.value as VfxRange;this.refresh()});this.body.append(row('距離類型',choice));const opts:[VfxPresetId,string][]=selected==='ground'?[['array','腳下太極陣']]:selected==='head'||selected==='body'?[['punch','氣息／粒子'],['electric','電光']]:selected.endsWith('Foot')?[['punch','踢擊氣勁'],['sweep','掃腿光軌'],['electric','足部電光']]:[['punch','拳擊氣勁'],['palm','掌風'],['electric','手部電光']]
-+ this.body.append(element('p','已選 '+PART_LABELS[selected]+'；'+(this.range==='near'?'近距離依實際動畫末端估算。':'中／遠距離以可調範圍拉開靶位。')),bar(...opts.map(([id,label])=>button('套用 '+label,()=>this.quickPreset(id)))))
++ private applyCategory(index:number):void{if(!this.partChoice)return;const result=categoryEffects(this.partChoice,this.category,this.range,index,this.ed.clip,this.ed.rig,this.ed.wholeFrame);this.ed.refresh();if(!result){this.message('缺少此部位骨架，無法套用。',true);return}this.picked=result.effects[0]!.id;this.replace([...this.list(),...result.effects]);if(mutedVfx(this.doc,this.clipKey())){this.doc=muteVfx(this.doc,this.clipKey(),false);this.save();this.refresh()}this.requestCamera('actor');this.message('已套用 '+CATEGORY_LABELS[this.category]+'・'+RANGE_LABELS[this.range]+(result.effects.length===2?'（武打與魔法兩層）':'')+(result.contact?'，木人依實際末端第 '+result.contact.frame+' 幀估算站位。':'。'));this.redraw()}
++ private quickControls():void{
++ const choose=(title:string,options:readonly [string,string][],value:string,fn:(v:string)=>void)=>{const b=bar(...options.map(([v,label])=>{const b=button(label,()=>fn(v));b.setAttribute('aria-pressed',String(value===v));if(value===v)b.classList.add('primary');return b}));b.setAttribute('aria-label',title);b.classList.add('vfx-choices');return b}
++ this.body.append(element('strong','① 選特效類別'),choose('特效類別',Object.entries(CATEGORY_LABELS),this.category,v=>{this.category=v as VfxCategory;this.refresh()}),element('strong','② 選距離'),choose('攻擊距離類型',Object.entries(RANGE_LABELS),this.range,v=>{this.range=v as VfxRange;this.rangeChosen=true;this.refresh()}))
++ const parts=bar(...(Object.keys(PART_LABELS) as VfxPart[]).map(part=>{const b=button(PART_LABELS[part],()=>this.choosePart(part));b.setAttribute('aria-pressed',String(part===this.partChoice));if(part===this.partChoice)b.classList.add('primary');if(part!=='ground'&&boneForPart(this.ed.rig,part)===undefined)b.disabled=true;return b}));parts.classList.add('vfx-choices')
++ this.body.append(element('strong','③ 點角色部位'),parts)
++ if(!this.partChoice){this.body.append(element('p','點角色或上方部位，再選一個範例。'));return}
++ this.body.append(element('strong','④ 套用 '+PART_LABELS[this.partChoice]),bar(...categoryExamples(this.category,this.range).map((label,i)=>button('套用 '+label,()=>this.applyCategory(i)))))
 + }
 + private go(f:number):void{if(this.ed.unkeyed){this.message('此幀骨架尚未儲存，請關閉面板後先儲存此幀。',true);return}this.ed.setFrame(f)}
 + private togglePlay():void{if(this.ed.unkeyed){this.message('請先儲存此幀骨架再播放。',true);return}this.ed.setPlaying(!this.ed.playing);this.refresh();this.redraw()}
 + private replace(effects:readonly VfxEffect[],build=true):void{try{this.doc=putEffects(this.doc,this.clipRecord(),effects);this.save();if(build)this.refresh();this.redraw()}catch(e){this.message(failure(e),true);if(build)this.refresh()}}
-+ private edit(id:string,patch:Partial<VfxEffect>,build=false):void{this.replace(this.list().map(e=>e.id===id?{...e,...patch}:e),build)}
++ private edit(id:string,patch:Partial<VfxEffect>,build=false):void{const selected=this.list().find(e=>e.id===id);this.replace(this.list().map(e=>{if(e.id===id)return{...e,...patch};if(selected?.bundle&&selected.bundle===e.bundle){return{...e,...(patch.demo?{demo:{...patch.demo,visible:e.demo?.visible??false}}:{}),...(patch.start===undefined?{}:{start:patch.start}),...(patch.end===undefined?{}:{end:patch.end})}}return e}),build)}
 + private add():void{const e=makeVfx(this.kind,this.ed.wholeFrame,this.ed.clip.length);this.picked=e.id;this.replace([...this.list(),e])}
 + private applyPreset(id:VfxPresetId):void{
 +  if(this.partChoice){this.quickPreset(id);return}
@@ -799,18 +809,18 @@
 +  const status=element('p',d.distance<=d.reach?'靶子在範圍內：當特效前緣抵達會標橘並後仰。':'靶子超出範圍：不會被擊中。');status.style.color=d.distance<=d.reach?'#8de2c1':'#ffc78a';this.body.append(status)
 +  this.body.append(bar(button('跳至預計命中幀',()=>this.go(Math.ceil(e.start+(e.end-e.start)*Math.min(1,d.hitAt*d.distance/d.reach)))),button('移除瞄準預覽',()=>this.edit(e.id,{demo:undefined},true))))
 + }
-+ private clone(e:VfxEffect):void{const copy={...e,id:newId('fx'),name:(e.name+'（副本）').slice(0,100)};this.picked=copy.id;this.replace([...this.list(),copy])}
++ private clone(e:VfxEffect):void{const copy={...e,bundle:undefined,id:newId('fx'),name:(e.name+'（副本）').slice(0,100)};this.picked=copy.id;this.replace([...this.list(),copy])}
 + private remove(e:VfxEffect):void{this.picked='';this.replace(this.list().filter(x=>x.id!==e.id))}
 + private anchorLabel(anchor:string|null):string{if(anchor===null)return '世界座標';const rig=this.currentRig??this.ed.rig;const i=rig.byKey.get(anchor);return i===undefined?'未找到關節：'+anchor:rig.nodes[i]!.label}
 + get isOpen():boolean{return this.visible}
 + open(on=true):void{if(on&&!this.visible)this.cameraRequest='actor';this.visible=on;this.panel.hidden=!on;document.body.classList.toggle('vfx-docked',on);this.redraw();window.dispatchEvent(new Event('resize'));this.launch.setAttribute('aria-expanded',String(on));if(on)this.refresh()}
 + refresh():void{
-+  const clip=this.ed.clip;if(this.clipId!==clip.id){this.clipId=clip.id;this.picked='';this.partChoice=undefined}this.state.textContent=`目前招式：${zhText(clip.name)}｜${Math.round(this.lastFrame)} / ${clip.length} 幀｜${clip.fps} fps`;if(!this.visible)return;
-+  const list=this.list();if(!list.some(e=>e.id===this.picked))this.picked=list[0]?.id??'';const selected=list.find(e=>e.id===this.picked);this.body.replaceChildren();if(list.length)this.body.append(bar(button(mutedVfx(this.doc,this.clipKey())?'重新啟用本招特效':'取消本招特效',()=>this.toggleMute())));this.quickControls();this.examples();const kinds=select(VFX_KINDS.map(k=>[k,VFX_LABELS[k]]),this.kind);kinds.setAttribute('aria-label','新增特效類型');kinds.addEventListener('change',()=>{this.kind=kinds.value as VfxKind});this.body.append(bar(kinds,button('＋ 新增特效',()=>this.add())));
++  const clip=this.ed.clip;if(this.clipId!==clip.id){this.clipId=clip.id;this.picked='';this.partChoice=undefined;this.rangeChosen=false}this.state.textContent=`目前招式：${zhText(clip.name)}｜${Math.round(this.lastFrame)} / ${clip.length} 幀｜${clip.fps} fps`;if(!this.visible)return;
++  const list=this.list();if(!list.some(e=>e.id===this.picked))this.picked=list[0]?.id??'';const selected=list.find(e=>e.id===this.picked);this.body.replaceChildren();if(list.length)this.body.append(bar(button(mutedVfx(this.doc,this.clipKey())?'重新啟用本招特效':'取消本招特效',()=>this.toggleMute())));this.quickControls();if(selected?.demo){const d=selected.demo,count=select([['1','1 靶'],['3','3 靶'],['5','5 靶']],String(d.count));count.setAttribute('aria-label','簡易示範目標數');count.addEventListener('change',()=>this.edit(selected.id,{demo:{...d,count:Number(count.value) as VfxDemo['count']}},true));this.body.append(bar(count,button('示範全景',()=>this.requestCamera('demo')),button('角色近景',()=>this.requestCamera('actor'))))}const quickHost=this.body;const detail=element('details');detail.open=this.detailOpen;detail.addEventListener('toggle',()=>{if(detail.isConnected)this.detailOpen=detail.open});detail.append(element('summary','更多特效設定／匯出入'));const before=new Set(this.body.children);this.examples();const kinds=select(VFX_KINDS.map(k=>[k,VFX_LABELS[k]]),this.kind);kinds.setAttribute('aria-label','新增特效類型');kinds.addEventListener('change',()=>{this.kind=kinds.value as VfxKind});this.body.append(bar(kinds,button('＋ 新增特效',()=>this.add())));
 +  if(list.length){const choose=select(list.map(e=>[e.id,`${e.enabled?'●':'○'} ${e.name}｜${e.start}–${e.end} 幀`]),this.picked);choose.style.width='100%';choose.addEventListener('change',()=>{this.picked=choose.value;this.refresh();this.redraw()});this.body.append(row('選取特效',choose))}else this.body.append(element('p','目前招式沒有特效。請選擇類型並新增。'));
 +  if(selected){if(selected.demo)this.demoControls(selected,selected.demo);this.controls(selected)}
 +  const rate=select(PLAYBACK_RATES.map(x=>[String(x),x+'×']),String(this.ed.playbackRate));rate.setAttribute('aria-label','特效及動作共同播放速度');rate.addEventListener('change',()=>this.ed.setPlaybackRate(Number(rate.value)));this.body.append(row('共同播放速度',rate));this.body.append(bar(button('上一幀',()=>this.go(this.ed.wholeFrame-1)),button('下一幀',()=>this.go(this.ed.wholeFrame+1)),button(this.ed.playing?'暫停':'播放／暫停',()=>this.togglePlay())),bar(button('保存',()=>this.save()),button('匯出本招',()=>this.export(true)),button('匯出全部 JSON',()=>this.export(false)),button('匯入 JSON',()=>this.importFile(false)),button('匯入至本招',()=>this.importFile(true))))
-+  const note=element('p','特效只預覽及儲存設定，不會改變角色骨架或原動作。GLB 匯出不會自動烘焙粒子；可匯出 JSON 搭配遊戲整合。');note.style.cssText='font-size:11px;opacity:.83;line-height:1.5';this.body.append(note)
++  const note=element('p','特效只預覽及儲存設定，不會改變角色骨架或原動作。GLB 匯出不會自動烘焙粒子；可匯出 JSON 搭配遊戲整合。');note.style.cssText='font-size:11px;opacity:.83;line-height:1.5';this.body.append(note);for(const child of [...this.body.children])if(!before.has(child))detail.append(child);quickHost.append(detail)
 + }
 + private controls(e:VfxEffect):void{
 +  const name=element('input');name.value=e.name;name.maxLength=100;name.addEventListener('change',()=>this.edit(e.id,{name:name.value.trim()||e.name},true));const enabled=element('input');enabled.type='checkbox';enabled.checked=e.enabled;enabled.addEventListener('change',()=>this.edit(e.id,{enabled:enabled.checked},true));const kind=select(VFX_KINDS.map(k=>[k,VFX_LABELS[k]]),e.kind);kind.addEventListener('change',()=>this.edit(e.id,{kind:kind.value as VfxKind},true));const rig=this.currentRig??this.ed.rig;const options:[string,string][]=[['','世界座標（不跟隨角色）'],...rig.nodes.map(n=>[n.key,n.label] as [string,string])];if(e.anchor!==null&&!rig.byKey.has(e.anchor))options.push([e.anchor,'⚠ '+this.anchorLabel(e.anchor)]);const anchor=select(options,e.anchor??'');anchor.setAttribute('aria-label','依附關節');anchor.addEventListener('change',()=>this.edit(e.id,{anchor:anchor.value||null}));this.body.append(row('名稱',name),row('啟用',enabled),row('類型',kind),row('依附關節',anchor));
@@ -1419,7 +1429,7 @@
 +export const translatedCount = dict.size
 --- /dev/null
 +++ b/src/core/anchor-smooth.ts
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,86 @@
 +import { Quaternion,Vector3 } from 'three'
 +import { blendValue,sampleTrack, sameValue } from './curve'
 +import { parseTrackId, type Clip, type Track, type Channel }  from './types'
@@ -1473,7 +1483,16 @@
 +function correctionCurve(frames:readonly number[],values:readonly (readonly number[])[],accelWeight=.18,peakBoost=0):number[][]{const components=values[0]!.map((_,i)=>{const v=values.map(x=>x[i]!),first=solveAxis(frames,v,accelWeight);if(!peakBoost)return first;const jerk=first.slice(3).map((x,j)=>Math.abs(x-3*first[j+2]!+3*first[j+1]!-first[j]!)),peak=jerk.reduce((m,x)=>Math.max(m,x),0);if(peak<1e-10)return first;return solveAxis(frames,v,accelWeight,jerk.map(x=>1+peakBoost*(x/peak)**4))});return Array.from({length:frames.at(-1)!+1},(_,f)=>components.map(v=>v[f]!))}
 +export function smoothCorrection(frames:readonly number[],values:readonly (readonly number[])[],f:number):number[]{const c=correctionCurve(frames,values),clamped=Math.max(0,Math.min(c.length-1,f)),i=Math.floor(clamped),j=Math.min(c.length-1,i+1),u=clamped-i;return c[i]!.map((v,k)=>v+(c[j]![k]!-v)*u)}
 +function unwrapNear(v:number[],previous:readonly number[]|undefined):number[]{if(!previous)return v;const n=Math.hypot(...v);if(n<1e-8)return v;const candidates=[v,v.map(x=>x-2*Math.PI*x/n),v.map(x=>x+2*Math.PI*x/n)];return candidates.reduce((best,x)=>Math.hypot(...subtract(x,previous))<Math.hypot(...subtract(best,previous))?x:best)}
-+export function propagateAnchors(base:Clip,current:Clip,anchors:Anchors,blocked:(id:string,f:number)=>boolean=()=>false):{clip:Clip;changed:number;skipped:number;frames:number[];metrics:SmoothMetric[]}{
++/** Shared derivative quintic bridge. The correction has matching first and second
++ * derivatives at consecutive pose anchors; reject overshoot rather than clip its derivative. */
++export function continuousBridge(frames:readonly number[],values:readonly (readonly number[])[]):number[][]|undefined{
++ const n=frames.length,cols=values[0]?.length??0;if(n<2||!cols)return;const dims:number[][]=[]
++ for(let c=0;c<cols;c++){const v=values.map(a=>a[c]!),sec=Array.from({length:n-1},(_,i)=>(v[i+1]!-v[i]!)/(frames[i+1]!-frames[i]!)),slopes=v.map((_,i)=>{if(i===0||i===n-1)return 0;const a=sec[i-1]!,b=sec[i]!;return a*b>0?2*a*b/(a+b):0}),out:number[]=[]
++ for(let i=0;i<n-1;i++){const a=v[i]!,b=v[i+1]!,len=frames[i+1]!-frames[i]!,m0=slopes[i]!*len,m1=slopes[i+1]!*len;for(let f=frames[i]!;f<frames[i+1]!;f++){const u=(f-frames[i]!)/len,t2=u*u,t3=t2*u,t4=t3*u,t5=t4*u,H=10*t3-15*t4+6*t5,x=a+(b-a)*H+m0*(u-6*t3+8*t4-3*t5)+m1*(-4*t3+7*t4-3*t5);if(x<Math.min(a,b)-1e-7||x>Math.max(a,b)+1e-7)return;out[f]=x}}
++ out[frames.at(-1)!]=v.at(-1)!;dims.push(out)}
++ return Array.from({length:frames.at(-1)!+1},(_,f)=>dims.map(d=>d[f]!))
++}
++export function propagateAnchors(base:Clip,current:Clip,anchors:Anchors,blocked:(id:string,f:number)=>boolean=()=>false,bridge=false):{clip:Clip;changed:number;skipped:number;frames:number[];metrics:SmoothMetric[]}{
 + if(base.length!==current.length||base.fps!==current.fps)return{clip:current,changed:0,skipped:0,frames:[],metrics:[]}
 + const tracks:Record<string,Track>={...current.tracks};let changed=0,skipped=0;const changedFrames=new Set<number>(),metrics:SmoothMetric[]=[]
 + for(const [id,manual] of anchors){
@@ -1491,6 +1510,7 @@
 +  let out=legacyOut,bestMotion=legacy,bestCorrection=legacyCorrection,bestScore=score(legacy,legacyCorrection)
 +  const candidates:readonly [number,number][]=base.length>1200?[[.18,3]]:[[.035,0],[.18,0],[.65,0],[1.8,0],[.06,4],[.18,4],[.65,4],[1.8,4],[.45,10]]
 +  for(const [weight,boost]of candidates){const solved=correctionCurve(frames,delta,weight,boost),qSolved=q?solved.map(a=>expQ(a).toArray()):solved;for(const mix of base.length>1200?[1]:[1,.75,.5,.25]){const amounts=qSolved.map((a,f)=>blendValue(legacyAmount[f]!,a,mix,q)),candidate=apply(amounts,q?'quat':'vector'),m=measureTrackMotion(candidate.map(k=>k.v),base.fps,q),c=measureTrackMotion(amounts,base.fps,q),rank=score(m,c);if(rank<bestScore-1e-6){out=candidate;bestMotion=m;bestCorrection=c;bestScore=rank}}}
++  if(bridge){const smooth=continuousBridge(frames,delta);if(smooth){const amount=q?smooth.map(a=>expQ(a).toArray()):smooth,candidate=apply(amount,q?'quat':'vector'),m=measureTrackMotion(candidate.map(k=>k.v),base.fps,q),c=measureTrackMotion(amount,base.fps,q),rank=score(m,c);if(rank<bestScore-1e-6){out=candidate;bestMotion=m;bestCorrection=c;bestScore=rank}}}
 +  metrics.push({id,channel:q?'q':'p',original:originalStats,result:bestMotion,correction:bestCorrection,legacy,legacyCorrection})
 +  const diff=out.filter(k=>!sameValue(sampleTrack(cur,k.f,q),k.v,q));if(!diff.length)continue;for(const k of diff)changedFrames.add(k.f);tracks[id]=out;changed++
 + }
@@ -1682,7 +1702,7 @@
 +}
 --- a/src/core/project.ts
 +++ b/src/core/project.ts
-@@ -2,6 +2,12 @@
+@@ -2,6 +2,13 @@
  import { BUILT_IN, type Prop } from './props'
  import { EASES, type Clip, type ClipPicture, type Ease, type Hold, type Pin, type Track } from './types'
  
@@ -1691,11 +1711,12 @@
 +  readonly originals:Readonly<Record<string,Track|null>>
 +  readonly marks:Readonly<Record<string,Track>>
 +  readonly support:readonly string[]
++  readonly shared?:Readonly<Record<string,Track>>
 +}
  export interface ProjectState {
    readonly clips: readonly Clip[]
    readonly active: string
-@@ -10,6 +16,8 @@
+@@ -10,6 +17,8 @@
    /** Bones turned into extra IK limbs. */
    readonly customTips: readonly string[]
    readonly props: readonly Prop[]
@@ -1704,7 +1725,7 @@
  }
  
  /** Models of props and pictures to pose from, by the name their `source` uses. Names of pictures start with this. */
-@@ -67,7 +75,9 @@
+@@ -67,7 +76,9 @@
    const clips = (Array.isArray(raw.clips) ? raw.clips : []).map((c, i) => checkClip(c as Record<string, unknown>, i))
    if (!clips.length) throw new Error('This project has no animation in it.')
    const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
@@ -1714,7 +1735,7 @@
      clips,
      active: clips.some((c) => c.id === raw.active) ? String(raw.active) : clips[0]!.id,
      ik: strings(raw.ik),
-@@ -132,3 +142,17 @@
+@@ -132,3 +143,18 @@
      ...(pictures.length ? { pictures } : {}),
    }
  }
@@ -1724,12 +1745,13 @@
 + if(!Array.isArray(raw))return[];const result:StoredAnchorSession[]=[],seen=new Set<string>()
 + for(const v of raw.slice(0,128)){
 +   if(!v||typeof v!=='object')continue;const r=v as Record<string,unknown>,c=clips.find(x=>x.id===r.clip);if(!c||seen.has(c.id)||r.fps!==c.fps||r.length!==c.length)continue
-+   const originals:Record<string,Track|null>=Object.create(null),marks:Record<string,Track>=Object.create(null);const support:string[]=[]
++   const originals:Record<string,Track|null>=Object.create(null),marks:Record<string,Track>=Object.create(null);const support:string[]=[],shared:Record<string,Track>=Object.create(null)
 +   const read=(id:string,t:unknown)=>{if(!/^.{1,500}\|[pq]$/.test(id)||!Array.isArray(t)||t.length>c.length+1)return undefined;return checkClip({length:c.length,tracks:{[id]:t}},0).tracks[id]}
 +   if(r.originals&&typeof r.originals==='object'&&!Array.isArray(r.originals))for(const [id,t]of Object.entries(r.originals).slice(0,256)){if(t===null&&/^.{1,500}\|[pq]$/.test(id))originals[id]=null;else{const track=read(id,t);if(track)originals[id]=track}}
 +   if(r.marks&&typeof r.marks==='object'&&!Array.isArray(r.marks))for(const [id,t]of Object.entries(r.marks).slice(0,256)){if(!originals[id])continue;const track=read(id,t);if(track?.length)marks[id]=track}
 +   if(Array.isArray(r.support))for(const x of r.support.slice(0,256))if(typeof x==='string'&&Object.hasOwn(originals,x))support.push(x)
-+   if(Object.keys(marks).length){seen.add(c.id);result.push({clip:c.id,fps:c.fps,length:c.length,originals,marks,support})}
++   const manualFrames=new Set(Object.values(marks).flatMap(t=>t.map(k=>k.f)));if(r.shared&&typeof r.shared==='object'&&!Array.isArray(r.shared))for(const [id,t]of Object.entries(r.shared).slice(0,256)){const track=read(id,t)?.filter(k=>manualFrames.has(k.f));if(track?.length)shared[id]=track}
++   if(Object.keys(marks).length){seen.add(c.id);result.push({clip:c.id,fps:c.fps,length:c.length,originals,marks,support,...(Object.keys(shared).length?{shared}:{})})}
 + }return result
 +}
 --- a/src/core/rig.ts
@@ -1822,6 +1844,37 @@
 +/** One-shot policy: moving the timeline never resets an independently operated camera. */
 +export function vfxCameraAction(key:string|undefined,previous:string|undefined,request:'demo'|'actor'|undefined,active:boolean,aspect:number,fitAspect:number,editing=false):'fit'|'actor'|'hold'{if(request==='actor')return'actor';if(!key)return active?'actor':'hold';return request==='demo'||key!==previous&&(!editing||active)||active&&Math.abs(aspect-fitAspect)>=.025?'fit':'hold'}
 --- /dev/null
++++ b/src/core/vfx-category.ts
+@@ -0,0 +1,28 @@
++import {partEffect,PART_LABELS,type VfxPart,type VfxRange,type ContactEstimate} from './vfx-part'
++import {type VfxEffect,type VfxPresetId} from './vfx-config'
++import {newId,type Clip} from './types'
++import type {Rig} from './rig'
++export type VfxCategory='martial'|'magic'|'combined'
++export const CATEGORY_LABELS:Record<VfxCategory,string>={martial:'武打',magic:'魔法',combined:'綜合'}
++export const RANGE_LABELS:Record<VfxRange,string>={near:'近距離',mid:'中距離',far:'遠距離'}
++const names:Record<VfxCategory,Record<VfxRange,readonly [string,string]>>={
++ martial:{near:['拳掌衝擊','近身掃擊'],mid:['氣刃橫掃','震波突進'],far:['遠程斬風','長距拳風']},
++ magic:{near:['聚氣火花','近身電光'],mid:['氣勁火球','連鎖閃電'],far:['遠程炎波','長距雷電']},
++ combined:{near:['拳風＋雷電','掃擊＋氣勁'],mid:['劍風＋電弧','震波＋火球'],far:['遠刃＋雷束','長拳＋炎波']},
++}
++export function categoryExamples(category:VfxCategory,range:VfxRange):readonly string[]{return names[category][range]}
++export function categoryEffects(part:VfxPart,category:VfxCategory,range:VfxRange,index:number,clip:Clip,rig:Rig,frame:number):{effects:VfxEffect[];contact?:ContactEstimate}|undefined{
++ const choice=index===1?1:0,label=names[category][range][choice]!,distanceScale=range==='near'?.85:range==='mid'?1:1.25
++ const martialId:VfxPresetId=choice===0?(range==='near'?'punch':'sweep'):(range==='near'?'sweep':'punch')
++ const magicId:VfxPresetId=(category==='combined'?choice===0:choice===1)?'electric':'palm'
++ const first=partEffect(part,category==='magic'?magicId:martialId,range,clip,rig,frame);if(!first)return
++ const martial=(e:VfxEffect)=>({...e,kind:part==='ground'?'burst' as const:martialId==='sweep'?'trail' as const:'burst' as const,color:choice===0?'#ff993b':'#d9e5f1',secondary:choice===0?'#ffefb1':'#ffffff',size:e.size*distanceScale,speed:range==='far'?2.3:1.4})
++ const magic=(e:VfxEffect)=>({...e,kind:part==='ground'?'taichi' as const:magicId==='electric'?'lightning' as const:'flame' as const,color:magicId==='electric'?'#7564ff':'#27b4df',secondary:magicId==='electric'?'#ecfaff':'#fff49b',size:e.size*distanceScale,speed:range==='far'?2.1:1.5})
++ const named=(e:VfxEffect,layer:string)=>({...e,name:PART_LABELS[part]+'・'+label+layer})
++ if(category==='martial')return{effects:[named(martial(first.effect),'')],contact:first.contact}
++ if(category==='magic')return{effects:[named(magic(first.effect),'')],contact:first.contact}
++ // One visible target group for a two-layer effect. Second layer uses the exact
++ // same measured range/anchor/timing; its targets are never shown.
++ const bundle=newId('vfx-bundle'),a=named({...martial(first.effect),bundle},'（武打）'),b=named(magic({...first.effect,bundle,id:newId('fx'),demo:first.effect.demo?{...first.effect.demo,visible:false}:undefined}), '（魔法）')
++ return{effects:[a,b],contact:first.contact}
++}
+--- /dev/null
 +++ b/src/core/vfx-config.ts
 @@ -0,0 +1,91 @@
 +import { newId } from './types'
@@ -1839,7 +1892,7 @@
 +  readonly anchor: string | null; readonly start: number; readonly end: number
 +  readonly color: string; readonly secondary: string; readonly size: number; readonly count: number
 +  readonly intensity: number; readonly speed: number; readonly direction: VfxVec; readonly offset: VfxVec
-+  readonly demo?:VfxDemo
++  readonly demo?:VfxDemo; readonly bundle?:string
 +}
 +export interface VfxClip { readonly id: string; readonly name: string; readonly effects: readonly VfxEffect[]; readonly muted?:boolean }
 +export interface VfxDocument { readonly version: 1; readonly clips: readonly VfxClip[] }
@@ -1889,8 +1942,8 @@
 +  return {...e,name:p.name,anchor:p.shape==='radial'?null:anchor,end:Math.min(last,e.start+Math.max(1,Math.round(fps*.85))),color:p.color,secondary:p.secondary,size:p.size,count:p.kind==='lightning'?40:64,direction:[0,0,1],offset:[0,0,0],demo:{visible:true,count:p.count,shape:p.shape,reach:p.reach,distance:p.reach*.78,spread:p.shape==='radial'?100:65,hitAt:.7,yaw:0}}
 +}
 +function effect(v: unknown): VfxEffect {
-+  if(!plain(v)||!text(v.id,100)||!text(v.name,100)||!VFX_KINDS.includes(v.kind as VfxKind)||typeof v.enabled!=='boolean'||(v.anchor!==null&&!text(v.anchor,512))||!num(v.start,0,100000,true)||!num(v.end,v.start,100000,true)||!color(v.color)||!color(v.secondary)||!num(v.size,.01,10)||!num(v.count,1,384,true)||!num(v.intensity,0,2)||!num(v.speed,0,12)||!vec(v.direction,1)||!vec(v.offset,20))throw new Error('特效設定無效：請檢查幀數、顏色、數值範圍與關節。')
-+  return {id:v.id,name:v.name,kind:v.kind as VfxKind,enabled:v.enabled,anchor:v.anchor as string|null,start:v.start,end:v.end,color:v.color,secondary:v.secondary,size:v.size,count:v.count,intensity:v.intensity,speed:v.speed,direction:[...v.direction],offset:[...v.offset],...(v.demo===undefined?{}:{demo:demo(v.demo)})}
++  if(!plain(v)||!text(v.id,100)||!text(v.name,100)||!VFX_KINDS.includes(v.kind as VfxKind)||typeof v.enabled!=='boolean'||(v.anchor!==null&&!text(v.anchor,512))||!num(v.start,0,100000,true)||!num(v.end,v.start,100000,true)||!color(v.color)||!color(v.secondary)||!num(v.size,.01,10)||!num(v.count,1,384,true)||!num(v.intensity,0,2)||!num(v.speed,0,12)||!vec(v.direction,1)||!vec(v.offset,20)||(v.bundle!==undefined&&!text(v.bundle,100)))throw new Error('特效設定無效：請檢查幀數、顏色、數值範圍與關節。')
++  return {id:v.id,name:v.name,kind:v.kind as VfxKind,enabled:v.enabled,anchor:v.anchor as string|null,start:v.start,end:v.end,color:v.color,secondary:v.secondary,size:v.size,count:v.count,intensity:v.intensity,speed:v.speed,direction:[...v.direction],offset:[...v.offset],...(v.demo===undefined?{}:{demo:demo(v.demo)}),...(v.bundle===undefined?{}:{bundle:v.bundle as string})}
 +}
 +export function validateVfx(v: unknown): VfxDocument {
 +  if(!plain(v)||v.version!==1||!Array.isArray(v.clips)||v.clips.length>MAX_CLIPS)throw new Error('不支援的特效資料格式。')
@@ -2006,7 +2059,7 @@
 +   visual.add(ray);rays.push(ray)}
 + }
 + let paintField:Entry['paint']|undefined
-+ if(d.shape==='radial'){if(e.kind==='taichi')paintField=taichi(e,field);const ring=new Mesh(new RingGeometry(.97,1,72),mat(e.color));ring.rotation.x=-Math.PI/2;ring.position.y=.022;ring.name='實際作用範圍';visual.add(ring)}
++ if(d.shape==='radial'){if(e.kind==='taichi')paintField=taichi(e,field);else paintField=points(e,field);const ring=new Mesh(new RingGeometry(.97,1,72),mat(e.color));ring.rotation.x=-Math.PI/2;ring.position.y=.022;ring.name='實際作用範圍';visual.add(ring)}
 + return{root,targets,visual,dummies,rays,field,signature:e.kind+':'+e.count+':'+d.shape+':'+d.count,paintField}
 +}
 +function targetPaint(o:TargetEntry,e:VfxEffect,frame:number,clip:{length:number;fps:number},rig:PreviewRig|undefined,show:boolean):void{
@@ -2113,7 +2166,7 @@
  }
  * { box-sizing: border-box; }
  [hidden] { display: none !important; }
-@@ -180,3 +180,86 @@
+@@ -180,3 +180,120 @@
    #left { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); }
    #right { display: none; }
  }
@@ -2199,6 +2252,40 @@
 + .vfx-docked.compact-ui:not(.advanced-ui) main { min-height:0; }
 + .vfx-docked.advanced-ui #timeline { height:65px; }
 + #frame-bar .frame-count { font-size:10px; }
++}
++
++/* V10 simple workflow: a real, non-overlapping compact editing deck. */
++.compact-ui:not(.advanced-ui) #top {gap:4px;padding:4px;max-height:none;overflow:visible;}
++.compact-ui:not(.advanced-ui) #compact-top {flex:0 0 auto;max-width:100%;}
++.compact-ui:not(.advanced-ui) #top .animation-group {min-width:0;flex:1 1 110px;}
++.compact-ui:not(.advanced-ui) #top select[aria-label="選擇招式"] {width:100%;max-width:100%;}
++.compact-ui:not(.advanced-ui) #frame-bar {gap:3px;padding:4px;}
++.v10-keys button {min-height:34px;}
++.v10-keys button[aria-pressed="true"],.vfx-choices button[aria-pressed="true"] {outline:1px solid var(--accent);}
++.compact-ui:not(.advanced-ui) .v10-dense {display:none;}
++.advanced-ui .v10-keys {display:none;}
++.v10-play select {min-width:66px;}
++.v10-play .frame-count {font-size:12px;}
++#v10-more {max-height:22dvh;overflow-y:auto;border-top:1px solid var(--line);padding-top:3px;touch-action:pan-y;}
++#v10-more summary,.v10-rotation summary {cursor:pointer;color:var(--dim);padding:4px;min-height:24px;}
++#v10-more .frame-row {flex-wrap:wrap;}
++#v10-more .frame-row button {flex:1 1 auto;}
++.v10-rotation[open] {max-height:98px;overflow:auto;}
++.vfx-choices button {flex:1 1 auto;min-height:32px;}
++@media(max-width:720px) {
++ .compact-ui:not(.advanced-ui) #top {max-height:92px;overflow:auto;}
++ .compact-ui:not(.advanced-ui) #compact-top {flex-basis:auto;}
++ #top > .vfx-studio {flex-wrap:wrap;}
++ #frame-bar .frame-row {gap:3px;}
++ #frame-bar .frame-notice {max-height:3em;overflow:auto;}
++}
++/* Low-frequency hand/pose tools occupy a separate layout cell, never cover the model. */
++.compact-ui:not(.advanced-ui).compact-tools main {display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,30%);grid-template-rows:minmax(0,1fr);}
++.compact-ui:not(.advanced-ui).compact-tools main #view {grid-column:1;grid-row:1;}
++.compact-ui:not(.advanced-ui).compact-tools main #left,.compact-ui:not(.advanced-ui).compact-tools main #right {position:static;width:100%;min-height:0;overflow:auto;grid-column:2;grid-row:1;}
++@media(max-width:720px) {
++ .compact-ui:not(.advanced-ui).compact-tools main {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(76px,min(40%,26dvh));min-height:0;}
++ .compact-ui:not(.advanced-ui).compact-tools main #left,.compact-ui:not(.advanced-ui).compact-tools main #right {grid-column:1;grid-row:2;}
 +}
 --- /dev/null
 +++ b/test/anchor-motion-v6.test.ts
@@ -2323,6 +2410,25 @@
 +it('simple display selects sparse native keys incl extrema, endpoints; original data untouched',()=>{const{ed,base}=fixture(),old=JSON.stringify(base),frames=simpleKeyFrames(base,ed.rig);expect(frames[0]).toBe(0);expect(frames.at(-1)).toBe(60);expect(frames.length).toBeLessThan(18);expect(frames.some(f=>Math.abs(f-15)<=4)).toBe(true);expect(frames.some(f=>Math.abs(f-45)<=4)).toBe(true);expect(JSON.stringify(base)).toBe(old)})
 +it('mid/first/last automatic protected interpolation retains all other key poses and native time',()=>{for(const which of ['first','middle','last']){const{ed,base,i,id}=fixture(),keys=simpleKeyFrames(base,ed.rig),f=which==='first'?0:which==='last'?60:keys[Math.floor(keys.length/2)]!;ed.setFrame(f);const wanted=q(base,id,f).multiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),.25));ed.setLocal(i,'q',wanted.toArray());expect(ed.savePendingFrame()).toBe(1);const r=ed.smoothManualFrames(()=>false,new Set(keys));expect(r.changed).toBe(1);for(const k of keys)expect(q(ed.clip,id,k).angleTo(k===f?wanted:q(base,id,k))).toBeLessThan(1e-6);expect(ed.clip.fps).toBe(60);expect(ed.clip.length).toBe(60);if(f!==0)expect(r.frames.some(x=>x<f)).toBe(true);if(f!==60)expect(r.frames.some(x=>x>f)).toBe(true)}})
 +it('all playback rates use the same native frame for bones and effect activity, without editing data',()=>{for(const rate of PLAYBACK_RATES){const{ed,base}=fixture(),p=new VfxPreview(),effect=makeVfxPreset('palm',10,60,null,60);ed.setPlaybackRate(rate);ed.setPlaying(true);ed.tick(.25);expect(ed.frame).toBe(15*rate);p.update([effect],ed.frame,ed.clip,ed.rig,effect.id);const visual=p.group.children[0]!.children[1]!;expect(visual.visible).toBe(activeVfx(effect,ed.frame,60));expect(ed.clip).toBe(base);p.dispose()}})
+--- /dev/null
++++ b/test/v10-continuity-vfx.test.ts
+@@ -0,0 +1,16 @@
++import {expect,it} from 'vitest'
++import {Quaternion,Vector3,Group} from 'three'
++import {Editor} from '../src/app/editor'
++import {continuousBridge,measureTrackMotion} from '../src/core/anchor-smooth'
++import {sampleTrack} from '../src/core/curve'
++import {checkState} from '../src/core/project'
++import {categoryEffects,categoryExamples} from '../src/core/vfx-category'
++import {emptyVfx,putEffects,parseVfx,muteVfx,visibleVfx} from '../src/core/vfx-config'
++import {VfxPreview} from '../src/core/vfx-preview'
++it('shared C2 bridge meets exact values, has nonzero joining derivative on monotone adjacent intervals',()=>{const x=continuousBridge([0,12,25,40],[[0],[.1],[.25],[.4]])!;expect(x[12]![0]).toBeCloseTo(.1,10);expect(x[25]![0]).toBeCloseTo(.25,10);expect(x[13]![0]!-x[11]![0]!).toBeGreaterThan(.005);expect(x[26]![0]!-x[24]![0]!).toBeGreaterThan(.005);for(let f=1;f<x.length;f++)expect(x[f]![0]).toBeGreaterThanOrEqual(x[f-1]![0]!-1e-8)})
++it('multiple edited channels share actual full-pose snapshots, all intervals change, original time and old poses exact after save/reopen',()=>{const ed=new Editor();ed.on(e=>{if(e==='doc'||e==='frame'||e==='model')ed.refresh()});ed.setClip({...ed.clip,pins:[]},'free fixture');ed.autoKey=false;const base=ed.clip,head=ed.rig.human.get('center:head')!,hand=ed.rig.human.get('right:hand')!,ids=[head,hand].map(i=>ed.rig.nodes[i]!.key+'|q'),keys=[0,20,45,70,base.length],snapshot=new Map<number,number[][]>();const value=(i:number)=>ed.rig.nodes[i]!.object.quaternion.clone().normalize();for(const [f,i,angle]of [[20,head,.3],[45,hand,-.4],[70,head,-.22],[base.length,hand,.25]] as const){ed.setFrame(f);const v=value(i).multiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),angle));ed.setLocal(i,'q',v.toArray());ed.savePendingFrame();snapshot.set(f,[value(head).toArray(),value(hand).toArray()]);ed.smoothManualFrames(()=>false,new Set(keys))}
++ for(const [f,values]of snapshot){ed.setFrame(f);for(const [j,i]of [head,hand].entries())expect(value(i).angleTo(new Quaternion().fromArray(values[j]!))).toBeLessThan(1e-6)}
++ const changed=Array.from({length:base.length+1},(_,f)=>f).filter(f=>ids.some(id=>{const a=base.tracks[id],b=ed.clip.tracks[id];return !!a?.length&&!!b?.length&&new Quaternion().fromArray(sampleTrack(a,f,true)).angleTo(new Quaternion().fromArray(sampleTrack(b,f,true)))>.001}));for(let i=1;i<keys.length;i++)expect(changed.some(f=>f>keys[i-1]!&&f<keys[i]!)).toBe(true);expect(ed.clip.length).toBe(base.length);expect(ed.clip.fps).toBe(base.fps)
++ const stored=checkState(JSON.parse(JSON.stringify(ed.snapshot())));expect(stored.anchorSmoothing?.[0]?.shared).toBeDefined();const other=new Editor();other.on(e=>{if(e==='doc'||e==='frame'||e==='model')other.refresh()});other.openLoaded(ed.model,stored);other.smoothManualFrames(()=>false,new Set(keys));for(const [f,values]of snapshot){other.setFrame(f);for(const [j,i]of [head,hand].entries())expect(other.rig.nodes[i]!.object.quaternion.clone().normalize().angleTo(new Quaternion().fromArray(values[j]!))).toBeLessThan(1e-6)}expect(measureTrackMotion(changed.map(f=>[f]),base.fps,false).speed).toBeGreaterThan(0)
++})
++it('all nine category/range cells create distinct rendered effects and correct actual joint attachments; combined has both layers and only one target guide',()=>{const ed=new Editor(),rig=ed.rig,clip=ed.clip,scene=new Group();scene.add(rig.root);const hand=rig.nodes[rig.human.get('right:hand')!]!.key,styles=new Set<string>();for(const category of ['martial','magic','combined'] as const)for(const range of ['near','mid','far'] as const){expect(categoryExamples(category,range)).toHaveLength(2);for(const index of [0,1]){const x=categoryEffects('rightHand',category,range,index,clip,rig,0)!;expect(x.effects).toHaveLength(category==='combined'?2:1);expect(x.effects.every(e=>e.anchor===hand)).toBe(true);const pv=new VfxPreview();scene.add(pv.group);pv.update(x.effects,Math.min(clip.length,10),clip,rig,x.effects[0]!.id);scene.updateMatrixWorld(true);expect(pv.group.children.filter(o=>o.visible).length).toBe(x.effects.length);expect(pv.group.children.every(o=>o.children.length>0)).toBe(true);if(category==='combined'){const [a,b]=x.effects;expect(a!.bundle).toBe(b!.bundle);expect(a!.kind).not.toBe(b!.kind);expect(a!.demo?.visible).toBe(true);expect(b!.demo?.visible).toBe(false);expect(a!.demo?.distance).toBe(b!.demo?.distance)}styles.add(JSON.stringify(x.effects.map(e=>[e.name,e.kind,e.color,e.demo?.reach])));const saved=putEffects(emptyVfx(),{id:'clip',name:'move'},x.effects);expect(parseVfx(JSON.stringify(saved))).toEqual(saved);expect(visibleVfx(muteVfx(saved,'clip',true),'clip')).toEqual([]);pv.dispose()}}expect(styles.size).toBe(18)})
 --- /dev/null
 +++ b/test/vfx-camera-v6.test.ts
 @@ -0,0 +1,39 @@
